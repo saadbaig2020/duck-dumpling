@@ -442,7 +442,7 @@
         p.position.set(u.home.position.x - s * (1.9 + u.age * .5), .1 + u.age * 3.4, u.home.position.z + u.dz); p.scale.setScalar(.7 + u.age * 2.4);
         p.material.opacity = Math.sin(u.age * Math.PI) * (n === 1 ? .5 : .32) * Math.min(1, Math.max(0, (6 - p.position.z) / 6));
       }
-      const fast = match ? Math.max(0, (match.bpm / match.course.bpm[0] - 1.35) / .65) : 0; this.rush = ease(this.rush, fast, dt, 3);
+      const fast = match ? Math.max(0, Math.min(1.3, (match.rushAt(match.beat) - .3) / .7 * match.press ** .5)) : 0; this.rush = ease(this.rush, fast, dt, 3);
       for (const m of this.lines) { const u = m.userData; u.z = (u.z + 90 * dt) % 44; m.position.set(u.x, u.y, u.z - 36); m.material.opacity = this.rush ** 2 * .65; m.visible = this.rush > .05; }
       // the rails throw sparks near top speed
       for (const p of this.sparks) {

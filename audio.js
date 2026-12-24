@@ -39,6 +39,8 @@
     /* Call every frame while the belt runs: queues the sixteenth notes due in the next moment. */
     music(beat, bpm) {
       if (!this.ctx || this.ctx.state !== 'running') { this.next = Math.ceil(beat * 4); return; }
+      let div = 1; while (bpm > 320) { bpm /= 2; div *= 2; }                     // very long matches: the band drops to half time and builds again
+      beat /= div; if (div !== this.div) { this.div = div; this.next = Math.ceil(beat * 4); }
       const T = this.tune, per = 60 / bpm;
       while (this.next / 4 < beat + .16 / per) {
         const n = this.next++, at = this.ctx.currentTime + Math.max(0, (n / 4 - beat) * per), s = n % 16;

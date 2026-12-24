@@ -4,9 +4,9 @@
   const CAST = [{ id: 'pip', name: 'Pip', c: '#f2b631' }, { id: 'nori', name: 'Nori', c: '#2f8a55' }, { id: 'bao', name: 'Bao', c: '#c98a45' }];
   // Chance of fumbling [at the start, at full speed]. Nori jumps better, Bao ducks better.
   const BOTS = [
-    [{ slipJump: [0.014, 0.054], slipDuck: [0.02, 0.067] }, { slipJump: [0.02, 0.067], slipDuck: [0.014, 0.054] }],
-    [{ slipJump: [0.011, 0.047], slipDuck: [0.016, 0.06] }, { slipJump: [0.016, 0.06], slipDuck: [0.011, 0.047] }],
-    [{ slipJump: [0.0085, 0.0425], slipDuck: [0.013, 0.055] }, { slipJump: [0.013, 0.055], slipDuck: [0.0085, 0.0425] }],
+    [{ slipJump: [0.0125, 0.049], slipDuck: [0.018, 0.06] }, { slipJump: [0.018, 0.06], slipDuck: [0.0125, 0.049] }],
+    [{ slipJump: [0.01, 0.042], slipDuck: [0.0145, 0.054] }, { slipJump: [0.0145, 0.054], slipDuck: [0.01, 0.042] }],
+    [{ slipJump: [0.008, 0.0395], slipDuck: [0.012, 0.051] }, { slipJump: [0.012, 0.051], slipDuck: [0.008, 0.0395] }],
   ];
   const KEY = 'duck-dumpling-1';
   let save = { open: 0, course: 0, best: [0, 0, 0], sound: true };

@@ -6,6 +6,9 @@
   const UNITS = 6.2;            // belt travel per beat at the start of a match
   const STRETCH = .56;          // at top speed the belt also covers this much more ground per beat; with the tempo rising 2.5 times, that makes 3.9 times the starting speed
   const JUMP_SLOW = 0.62, JUMP_FAST = 0.5, JUMP_HEIGHT = 1.6; // jumps get quicker as the belt speeds up, but stay as high
+  // Past top speed the match never levels off: the tempo compounds by CREEP a second, and the ground covered per beat by a third of that.
+  // Gaps, jumps and shutters all shorten with the tempo, so everything can still be cleared; only reactions run out.
+  const CREEP = .003, GROUND = 1 / 3;
   const STAND = 1.25, CROUCH = 0.62;
   const LOW_TOP = 0.55, HIGH_BOTTOM = 0.85, HALF = 0.28, BODY = 0.28;
   const HEARTS = 3, SAFE_TIME = 1.3, BUFFER = 0.12, MIN_CROUCH = 0.16;
@@ -62,17 +65,23 @@
     }
     get intensity() { return Math.min(1, this.beat / this.course.ramp); }
     rushAt(beat) { return Math.min(1, Math.max(0, beat) / this.course.climb); }   // 0 at the start, 1 at top speed
-    get jumpTime() { return JUMP_SLOW + (JUMP_FAST - JUMP_SLOW) * this.rushAt(this.beat); }
-    bpmAt(beat) { const [a, b] = this.course.bpm; return a + (b - a) * this.rushAt(beat); }
+    /* 1 up to top speed, then growing exponentially with time (which is a straight line when counted in beats). */
+    get creepPerBeat() { return CREEP * 60 / this.course.bpm[1]; }
+    pressAt(beat) { return 1 + this.creepPerBeat * Math.max(0, beat - this.course.climb); }
+    get press() { return this.pressAt(this.beat); }
+    get jumpTime() { return (JUMP_SLOW + (JUMP_FAST - JUMP_SLOW) * this.rushAt(this.beat)) / this.press; }
+    bpmAt(beat) { const [a, b] = this.course.bpm; return (a + (b - a) * this.rushAt(beat)) * this.pressAt(beat); }
     get bpm() { return this.bpmAt(this.beat); }
-    get flipBeats() { return Math.max(FLIP_BEATS, FLIP_TIME * this.bpm / 60); }
+    get flipBeats() { return Math.max(FLIP_BEATS, FLIP_TIME * this.bpm / 60 / this.press); }
     /* How far the belt has moved by a given beat. Everything riding the belt is placed with this, so spacing grows with speed. */
     travel(beat) {
       const c = this.course.climb;
       if (beat <= 0) return UNITS * beat;
-      return beat < c ? UNITS * (beat + STRETCH * beat * beat / (2 * c)) : UNITS * (c * (1 + STRETCH / 2) + (1 + STRETCH) * (beat - c));
+      if (beat < c) return UNITS * (beat + STRETCH * beat * beat / (2 * c));
+      const beyond = (this.pressAt(beat) ** (1 + GROUND) - 1) / (this.creepPerBeat * (1 + GROUND));
+      return UNITS * (c * (1 + STRETCH / 2) + (1 + STRETCH) * beyond);
     }
-    get speed() { return this.bpm / 60 * UNITS * (1 + STRETCH * this.rushAt(this.beat)); }
+    get speed() { return this.bpm / 60 * UNITS * (1 + STRETCH * this.rushAt(this.beat)) * this.press ** GROUND; }
     get time() { return this.tick * TICK; }
     get alive() { return this.players.filter(p => !p.out); }
 
@@ -89,7 +98,7 @@
         for (const [off, kind, len = 0] of pick.p) {
           beat = this.cursor + off + slip;
           // At high speed a beat is too short for some moves, so push the obstacle back by half beats, still in time.
-          while (this.tail && (beat - this.tail.end) * 60 / this.bpmAt(beat) < ROOM[this.tail.kind][kind] * (1 - TIGHTEN * this.rushAt(beat))) { beat += .5; slip += .5; }
+          while (this.tail && (beat - this.tail.end) * 60 / this.bpmAt(beat) < ROOM[this.tail.kind][kind] * (1 - TIGHTEN * this.rushAt(beat)) / this.pressAt(beat)) { beat += .5; slip += .5; }
           this.tail = { kind, end: beat + len };
           const o = { id: this.nextId++, beat, len, skin: Math.floor(this.rand() * 3), kind, flip: false, scored: false };
           if (kind === F) { o.flip = true; o.kind = this.rand() < .5 ? L : H; }
@@ -106,7 +115,7 @@
     view(i) {
       const s = 60 / this.bpm;
       return {
-        now: this.time, jumpTime: this.jumpTime, intensity: this.intensity, me: this.players[i],
+        now: this.time, jumpTime: this.jumpTime, over: this.press, intensity: this.intensity, me: this.players[i],
         ahead: this.obstacles.filter(o => !o.scored).map(o => ({
           id: o.id, kind: this.shown(o), arrive: this.time + (o.beat - this.beat) * s, leave: this.time + (o.beat + o.len - this.beat) * s,
         })),
@@ -135,8 +144,8 @@
         p.jumpTime = this.jumpTime; p.vy = 4 * JUMP_HEIGHT / p.jumpTime; p.y = 1e-4; p.buffer = 0; p.crouch = false; p.crouchFor = 0;
         this.events.push({ type: 'jump', i: p.i });
       } else if (input.crouch) {
-        if (!ground) { if (p.drop) p.vy = Math.min(p.vy, -17); }   // ducking in the air drops you fast
-        else { if (!p.crouch) { p.crouchFor = MIN_CROUCH; this.events.push({ type: 'crouch', i: p.i }); } p.crouch = true; }
+        if (!ground) { if (p.drop) p.vy = Math.min(p.vy, -17 * this.press); }   // ducking in the air drops you fast
+        else { if (!p.crouch) { p.crouchFor = MIN_CROUCH / this.press; this.events.push({ type: 'crouch', i: p.i }); } p.crouch = true; }
       } else if (p.crouchFor <= 0) p.crouch = false;
       if (p.y > 0) {
         p.vy -= 8 * JUMP_HEIGHT / p.jumpTime ** 2 * TICK; p.y += p.vy * TICK;
