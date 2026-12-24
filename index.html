@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Duck, Dumpling!</title>
+<meta name="description" content="Jump the red, duck the blue, and be the last dumpling on the belt.">
+<meta property="og:type" content="website"><meta property="og:title" content="Duck, Dumpling!"><meta property="og:description" content="Jump the red, duck the blue, and be the last dumpling on the belt.">
+<meta property="og:url" content="https://saadbaig2020.github.io/duck-dumpling/"><meta property="og:image" content="https://saadbaig2020.github.io/duck-dumpling/preview.jpg"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/png" href="icon-180.png"><link rel="apple-touch-icon" href="icon-180.png"><link rel="manifest" href="manifest.webmanifest">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Dumpling"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#2b2749">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@700&family=M+PLUS+Rounded+1c:wght@700;800&display=swap">
+<style>
+:root{--sky:#2b2749;--ink:#2f1238;--line:#3b1024;--coral:#ff625e;--cream:#fff4dd;--red:#ff3148;--blue:#1f6bff;--sun:#ffcf5a;color-scheme:light;
+--t:max(12px,env(safe-area-inset-top,0px));--b:max(14px,env(safe-area-inset-bottom,0px));--l:max(16px,env(safe-area-inset-left,0px));--r:max(16px,env(safe-area-inset-right,0px))}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0;overflow:hidden;overscroll-behavior:none;background:var(--sky);color:var(--ink);font:800 16px/1.4 "M PLUS Rounded 1c",ui-rounded,system-ui,sans-serif}
+body{position:fixed;inset:0;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+h1,h2,#big{font-family:Fredoka,"Arial Rounded MT Bold",ui-rounded,sans-serif;font-weight:700;line-height:1;margin:0}
+button{font:inherit;color:inherit;border:0;cursor:pointer;touch-action:manipulation}
+button:focus-visible{outline:4px solid #fff;outline-offset:3px}
+[hidden]{display:none!important}
+.go,#pause,#sound{border:4px solid var(--line);font-family:Fredoka,ui-rounded,sans-serif;font-weight:700}
+.go{background:linear-gradient(#fff6 0 0) 50% 6px/calc(100% - 26px) 7px no-repeat,linear-gradient(#ffdd7a,#ffc53d);border-radius:24px;min-height:64px;padding:0 24px;font-size:24px;color:var(--line);}
+.go{background-clip:padding-box;box-shadow:0 6px 0 var(--coral);margin-bottom:6px}
+.go:active{transform:translateY(5px);box-shadow:0 1px 0 var(--coral)}
+.alt{background:linear-gradient(#fff 0 0) 50% 6px/calc(100% - 26px) 6px no-repeat,linear-gradient(#fff8e8,#f8e6c3);background-clip:padding-box;font-size:18px}
+
+#hud{position:absolute;top:var(--t);left:var(--l);right:var(--r);display:flex;gap:8px;align-items:stretch;pointer-events:none}
+.p{flex:1;background:var(--cream);border-radius:16px;padding:7px 10px 8px;display:grid;gap:4px;transition:opacity .3s,transform .15s}
+.p b{display:flex;align-items:center;gap:6px;font-size:14px;line-height:1.1}.p i,#ranks i{width:26px;height:26px;border-radius:50%;background:url(faces.jpg) 0 0/300% 100%;box-shadow:0 0 0 2px var(--c);flex:none}
+.p i.f1,#ranks i.f1{background-position:50% 0}.p i.f2,#ranks i.f2{background-position:100% 0}
+.p.me{box-shadow:0 0 0 3px #fff,0 0 0 6px var(--c)}
+.p.out{opacity:.5}.p.ow{transform:scale(1.08) rotate(-3deg)}
+.h{display:flex;gap:4px}.h svg{width:17px;height:16px;fill:var(--red)}.h svg.x{fill:#d9c6a8}
+#pause{pointer-events:auto;width:50px;flex:none;border-radius:16px;background:var(--cream);display:grid;place-items:center}
+#pause svg{width:18px;height:18px;fill:var(--line)}
+#streak{position:absolute;top:calc(var(--t) + 74px);left:0;right:0;text-align:center;pointer-events:none;isolation:isolate;font-size:17px}
+#streak:not(:empty)::before{content:'';position:absolute;z-index:-1;inset:-5px 50% -5px 50%;margin:0 -130px;border-radius:14px;background:var(--cream)}
+
+#pads{position:absolute;left:0;right:0;bottom:0;top:calc(var(--t) + 64px);display:grid;grid-template-columns:1fr 1fr;touch-action:none}
+.pad{background:none;padding:0 0 max(8px,env(safe-area-inset-bottom,0px)) max(8px,env(safe-area-inset-left,0px));display:flex;align-items:flex-end;touch-action:none}
+#jump{justify-content:flex-end;padding:0 max(8px,env(safe-area-inset-right,0px)) max(8px,env(safe-area-inset-bottom,0px)) 0}
+.pad span{position:relative;width:clamp(112px,34vw,146px);aspect-ratio:1;border-radius:50%;opacity:.94;transition:transform .09s}
+.pad svg{display:block;width:100%;height:100%;overflow:visible}
+.pad .hero{transform-origin:60px 72px;transition:transform .09s}
+.pad.on span{transform:translateY(4px) scale(1.05,.93);opacity:1}
+#jump.on .hero{transform:translateY(-9px) scale(.94,1.1)}#duck.on .hero{transform:translateY(5px) scale(1.12,.78)}
+.pad u{position:absolute;left:50%;top:38%;width:44px;height:44px;border-radius:50%;background:radial-gradient(#fff 20%,#fff8 50%,#fff0 70%);opacity:0;transform:translate(-50%,-50%);pointer-events:none}
+.pad.cue span::before{content:'';position:absolute;inset:-7px;border-radius:50%;border:7px solid #fff;animation:cue .36s infinite alternate}@keyframes cue{from{opacity:.25}to{opacity:1;transform:scale(1.04)}}
+#big{position:absolute;top:27%;left:16px;right:16px;text-align:center;color:var(--cream);font-size:clamp(56px,18vw,96px);-webkit-text-stroke:14px var(--line);paint-order:stroke fill;filter:drop-shadow(0 6px 0 var(--coral));pointer-events:none}
+
+.screen{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:space-between;align-items:center;gap:16px;padding:calc(var(--t) + 4px) var(--r) calc(var(--b) + 6px) var(--l);text-align:center}
+#title h1{line-height:0;margin:0}#title h1 img{width:min(86vw,430px,58vh);height:auto;animation:logo 3.2s ease-in-out infinite alternate}
+@keyframes logo{from{transform:rotate(-1.5deg)}to{transform:rotate(1deg) scale(1.02)}}
+#art{display:none}
+@media(max-aspect-ratio:7/10){#title{background:#2a1022;overflow:hidden}#title>*{position:relative}#title #sound{position:absolute}#title h1 img{margin-top:0}
+#title #art{display:block;position:absolute;inset:-10% 0 10%;width:100%;height:100%;object-fit:cover;-webkit-mask:linear-gradient(#000 82%,#0000);mask:linear-gradient(#000 82%,#0000);animation:drift 14s ease-in-out infinite alternate}
+@keyframes drift{to{transform:scale(1.05) translateY(-.6%)}}
+}
+@media(max-height:740px){#note{display:none}}
+#title .foot,.card{width:100%;max-width:440px}
+#courses{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:10px}
+#courses button{border:3px solid var(--line);background:var(--ink) center 40%/230%;color:#fff;text-shadow:0 1px 3px #000,0 0 8px #000;display:flex;flex-direction:column;justify-content:flex-end;border-radius:16px;min-height:78px;padding:8px 6px;font-size:14px;line-height:1.15}
+#courses .c0{background-image:linear-gradient(#0000 10%,#2f1238e0 75%),url(market.jpg)}#courses .c1{background-image:linear-gradient(#0000 10%,#17405ce0 75%),url(harbour.jpg)}#courses .c2{background-image:linear-gradient(#0000 10%,#34467ce0 75%),url(snow.jpg)}
+#courses button[aria-pressed=true]{box-shadow:0 0 0 4px var(--sun)}#courses button:disabled{filter:grayscale(.8) brightness(.72);cursor:default}
+#courses small{display:block;font-size:13px;font-weight:700}
+#note{background:var(--ink);color:#fff;border-radius:16px;padding:9px 14px;margin:0 0 14px;font-size:15px}
+.foot .go{width:100%;font-size:26px}
+#sound{position:absolute;top:var(--t);left:var(--l);width:48px;height:48px;border-radius:16px;background:var(--cream);display:grid;place-items:center}
+#sound svg{width:24px;height:24px;fill:var(--ink);stroke:var(--ink);stroke-width:2.4;stroke-linecap:round}
+#sound[aria-pressed=false] .wave{display:none}#sound[aria-pressed=true] .off{display:none}
+.card{border:4px solid var(--line);background:var(--cream);border-radius:30px;padding:24px 20px 26px;box-shadow:0 8px 0 var(--coral)}
+.card h2{font-size:38px;color:var(--line);margin-bottom:6px}.card p{margin:0 0 14px}
+#end,#stop{justify-content:flex-end}#stop{justify-content:center;background:#2f1238b8}
+#ranks{list-style:none;margin:0 0 18px;padding:0;display:grid;gap:6px;text-align:left}
+#ranks li{display:grid;grid-template-columns:22px 32px 1fr auto;gap:8px;align-items:center;background:#fff;border-radius:14px;padding:7px 14px}
+#ranks li.me{background:var(--sun)}#ranks i{width:32px;height:32px}
+.row{display:grid;gap:14px}
+@media(max-height:500px){#title,#end{padding-top:var(--t)}#note{display:none}.foot{display:grid;grid-template-columns:2fr 1fr;gap:10px;max-width:640px!important}#courses{margin:0}.foot .go{min-height:58px}.card{padding:12px 18px 18px;max-width:560px!important}.card h2{font-size:24px}.card p{margin-bottom:8px}#ranks{margin-bottom:10px;gap:4px}#ranks li{padding:4px 14px}.row{grid-template-columns:1fr 1fr}.row .go{min-height:50px;font-size:16px;padding:0 10px}}
+@media(min-width:700px) and (max-height:560px){.pad span{width:112px}#big{top:20%}}
+@media(prefers-reduced-motion:reduce){#title #art,#title h1 img{animation:none}.pad.cue span::before{animation:none}.pad span,.pad .hero{transition:none}.p{transition:none}}
+</style></head>
+<body>
+<canvas id="view" aria-label="Three dumplings on a conveyor belt"></canvas>
+<div id="pads" hidden>
+  <button class="pad" id="duck" aria-label="Duck, hold to stay down"><span><svg viewBox="0 0 120 124" aria-hidden="true"><ellipse cx="60" cy="67" rx="57" ry="56" fill="#3b1024"/><circle cx="60" cy="60" r="57" fill="#3b1024"/><circle cx="60" cy="60" r="53" fill="#1f6bff"/><path d="M12 45A51 51 0 0 1 60 10" fill="none" stroke="#fff" stroke-opacity=".5" stroke-width="4" stroke-linecap="round"/><circle cx="60" cy="60" r="45.5" fill="#1349c4"/><circle cx="60" cy="60" r="44" fill="#d9a05b"/><circle cx="60" cy="60" r="39" fill="#3b1024"/><circle cx="60" cy="60" r="36.5" fill="#f1cd92"/><g stroke="#cf9a58" stroke-width="2.5" clip-path="circle(36px at 60px 60px)"><path d="M30 20V100"/><path d="M42 20V100"/><path d="M54 20V100"/><path d="M66 20V100"/><path d="M78 20V100"/><path d="M90 20V100"/></g><g stroke="#a86f38" stroke-width="2" stroke-linecap="round"><path d="M18 60h4M98 60h4M60 18v4M30 30l3 3M90 30l-3 3M30 90l3-3M90 90l-3-3"/></g><g class="hero"><path d="M44 33l5 6 5-6M66 33l5 6 5-6" fill="none" stroke="#fff" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/><g stroke="#3b1024" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" fill="#fbe9c4"><ellipse cx="25" cy="77" rx="7" ry="5.5"/><ellipse cx="95" cy="77" rx="7" ry="5.5"/><path d="M60 49C52 54 28 58 28 71c0 10 14 14 32 14s32-4 32-14C92 58 68 54 60 49z"/></g><path d="M56 55q-7 4-14 6M64 55q7 4 14 6M60 54v5" fill="none" stroke="#d3a868" stroke-width="2.5" stroke-linecap="round"/><path d="M45 65l7 4-7 3M75 65l-7 4 7 3" fill="none" stroke="#3b1024" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/><path d="M56 78q4-4 8 0" fill="none" stroke="#3b1024" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/><g stroke="#3b1024" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" fill="#fff"><path d="M64 53l-2-6q-6-2-1-6 3-4 9-2 6-3 9 2 5 3 1 6l-4 2-1 5z"/></g></g><rect x="24" y="93" width="72" height="27" rx="13.5" fill="#1f6bff" stroke="#3b1024" stroke-width="4"/><text x="60" y="112" text-anchor="middle" fill="#fff" font-family="Fredoka,ui-rounded,sans-serif" font-weight="700" font-size="18">Duck</text></svg><u></u><u></u><u></u><u></u></span></button>
+  <button class="pad" id="jump" aria-label="Jump"><span><svg viewBox="0 0 120 124" aria-hidden="true"><ellipse cx="60" cy="67" rx="57" ry="56" fill="#3b1024"/><circle cx="60" cy="60" r="57" fill="#3b1024"/><circle cx="60" cy="60" r="53" fill="#ff3148"/><path d="M12 45A51 51 0 0 1 60 10" fill="none" stroke="#fff" stroke-opacity=".5" stroke-width="4" stroke-linecap="round"/><circle cx="60" cy="60" r="45.5" fill="#b3122a"/><circle cx="60" cy="60" r="44" fill="#d9a05b"/><circle cx="60" cy="60" r="39" fill="#3b1024"/><circle cx="60" cy="60" r="36.5" fill="#f1cd92"/><g stroke="#cf9a58" stroke-width="2.5" clip-path="circle(36px at 60px 60px)"><path d="M30 20V100"/><path d="M42 20V100"/><path d="M54 20V100"/><path d="M66 20V100"/><path d="M78 20V100"/><path d="M90 20V100"/></g><g stroke="#a86f38" stroke-width="2" stroke-linecap="round"><path d="M18 60h4M98 60h4M60 18v4M30 30l3 3M90 30l-3 3M30 90l3-3M90 90l-3-3"/></g><g class="hero"><path d="M44 88q3-6 1-10M60 91v-10M76 88q-3-6-1-10" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round"/><g stroke="#3b1024" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" fill="#fbe9c4"><circle cx="31" cy="39" r="6.5"/><circle cx="89" cy="39" r="6.5"/><ellipse cx="49" cy="74" rx="6" ry="5"/><ellipse cx="71" cy="73" rx="6" ry="5"/><path d="M60 27C54 33 36 41 36 56c0 12 11 18 24 18s24-6 24-18C84 41 66 33 60 27z"/></g><path d="M57 34q-5 5-11 9M63 34q5 5 11 9M60 33v7" fill="none" stroke="#d3a868" stroke-width="2.5" stroke-linecap="round"/><circle cx="51" cy="53" r="3.5" fill="#3b1024"/><circle cx="69" cy="53" r="3.5" fill="#3b1024"/><path d="M55 59h10q0 8-5 8t-5-8z" fill="#c8263c" stroke="#3b1024" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><g stroke="#3b1024" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" fill="#fff"><path d="M63 31l-3-9q-6-3-2-8 2-6 9-4 6-4 10 1 6 2 3 8l-4 3-1 9z"/></g></g><rect x="24" y="93" width="72" height="27" rx="13.5" fill="#ff3148" stroke="#3b1024" stroke-width="4"/><text x="60" y="112" text-anchor="middle" fill="#fff" font-family="Fredoka,ui-rounded,sans-serif" font-weight="700" font-size="18">Jump</text></svg><u></u><u></u><u></u><u></u></span></button>
+</div>
+<div id="hud" hidden></div>
+<div id="streak" hidden></div>
+<div id="big" role="status"></div>
+
+<section class="screen" id="title">
+  <img id="art" src="title.jpg" alt="Three dumplings race on a conveyor belt through a night market">
+  <h1><img src="logo.webp" width="794" height="454" alt="Duck, Dumpling!"></h1>
+  <button id="sound" aria-label="Sound" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M3 9.5h4l5-4.5v14l-5-4.5H3z"/><path class="wave" fill="none" d="M15.5 9q2 3 0 6M18.5 6.5q4 5.5 0 11"/><path class="off" fill="none" d="M16 9.5l5 5M21 9.5l-5 5"/></svg></button>
+  <div class="foot"><div id="courses"></div><p id="note"></p><button class="go" id="play">Play</button></div>
+</section>
+<section class="screen" id="end" hidden><div class="card"><h2 id="verdict"></h2><p id="detail"></p><ol id="ranks"></ol>
+  <div class="row"><button class="go" id="again">Play again</button><button class="go alt" id="next"></button></div></div></section>
+<section class="screen" id="stop" hidden><div class="card"><h2>Paused</h2><p>The belt is waiting for you.</p>
+  <div class="row"><button class="go" id="resume">Keep going</button><button class="go alt" id="quit">Leave this match</button></div></div></section>
+
+<script src="vendor/three.min.js"></script>
+<script src="sim.js"></script>
+<script src="controllers.js"></script>
+<script src="audio.js"></script>
+<script src="stage.js"></script>
+<script src="main.js"></script>
+</body></html>
