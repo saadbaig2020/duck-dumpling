@@ -7,8 +7,8 @@
     { root: 55, scale: [0, 2, 3, 7, 9], chords: [0, 5, 3, 10], lead: '4..2..0.2..4..5.7..5..4.2.0.2...', wave: 'square' },
     { root: 60, scale: [0, 3, 5, 7, 10], chords: [0, 8, 3, 10], lead: '7.5.4.5.2.4.0...2.4.5.7.8.7.5.4.', wave: 'triangle' },
   ];
-  // Times are seconds in the file. After the first pass the music goes round between loop[0] and loop[1], which is exactly 48 bars.
-  const TRACKS = [{ src: 'market.mp3', bpm: 130, first: .05, loop: [14.81923, 103.43463], gain: .5 }, null, null];
+  // Times are seconds in the file. After the first pass the music goes round between loop[0] and loop[1], which is a whole number of bars.
+  const TRACKS = [{ src: 'market.mp3', bpm: 130, first: .05, loop: [14.81923, 88.6654], gain: .26 }, null, null];
   const FASTER = .1, LATE = 8;     // how much quicker a recording plays at top speed; beats into a match after which a late download waits for the next one
   const hz = n => 440 * 2 ** ((n - 69) / 12);
   class Sound {
@@ -21,6 +21,8 @@
         this.master = this.ctx.createGain(); this.master.gain.value = this.on ? .5 : 0;
         const squash = this.ctx.createDynamicsCompressor();
         this.master.connect(squash); squash.connect(this.ctx.destination);
+        // Music and effects have a channel each, so effects can always sit on top.
+        this.band = this.ctx.createGain(); this.band.connect(this.master); this.loud = this.ctx.createGain(); this.loud.gain.value = 1.5; this.loud.connect(this.master); this.out = this.loud;
         const n = this.noise = this.ctx.createBuffer(1, this.ctx.sampleRate * .4, this.ctx.sampleRate), d = n.getChannelData(0);
         for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
       }
@@ -41,7 +43,7 @@
     roll() {
       const t = this.tape, s = this.ctx.createBufferSource(), g = this.ctx.createGain(), now = this.ctx.currentTime;
       s.buffer = t.sound; s.loop = true; [s.loopStart, s.loopEnd] = t.loop; s.playbackRate.value = this.rate = 1;
-      g.gain.setValueAtTime(0, now); g.gain.linearRampToValueAtTime(t.gain, now + .03); s.connect(g); g.connect(this.master); s.start(now, this.at);
+      g.gain.setValueAtTime(0, now); g.gain.linearRampToValueAtTime(t.gain, now + .03); s.connect(g); g.connect(this.band); s.start(now, this.at);
       this.playing = { s, g }; this.clock = now;
     }
     /* Silences the recording and remembers the place. Safe to call at any time. */
@@ -51,7 +53,7 @@
     }
     track() {
       const now = this.ctx.currentTime, [a, b] = this.tape.loop; this.at += (now - this.clock) * this.rate; this.clock = now;
-      if (this.at >= b) { this.at -= b - a; this.step -= 48 * 16; }
+      if (this.at >= b) { this.at -= b - a; this.step -= Math.round((b - a) * this.tape.bpm / 15); }
     }
     sixteenth() { return (this.at - this.tape.first) * this.tape.bpm / 15; }
     /* heat: 0 at the start, 1 at top speed, more beyond it. */
@@ -75,19 +77,20 @@
       const o = this.ctx.createOscillator(), g = this.ctx.createGain();
       o.type = wave; o.frequency.setValueAtTime(f, at); o.frequency.exponentialRampToValueAtTime(Math.max(20, to), at + dur);
       g.gain.setValueAtTime(0.0001, at); g.gain.linearRampToValueAtTime(vol, at + .006); g.gain.exponentialRampToValueAtTime(.0001, at + dur);
-      o.connect(g); g.connect(this.master); o.start(at); o.stop(at + dur + .02);
+      o.connect(g); g.connect(this.out); o.start(at); o.stop(at + dur + .02);
     }
     hiss(at, dur, freq, vol) {
       const s = this.ctx.createBufferSource(), f = this.ctx.createBiquadFilter(), g = this.ctx.createGain();
       s.buffer = this.noise; f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = .8;
       g.gain.setValueAtTime(vol, at); g.gain.exponentialRampToValueAtTime(.0001, at + dur);
-      s.connect(f); f.connect(g); g.connect(this.master); s.start(at); s.stop(at + dur);
+      s.connect(f); f.connect(g); g.connect(this.out); s.start(at); s.stop(at + dur);
     }
     start(course, beat) {
       this.hush(); this.fetch(course); const t = this.tapes[course]; if (beat < 1 || this.tape !== t) this.at = t ? t.first - .05 : 0; this.tape = t || null; this.taped = !!(t && t.sound);
       this.tune = TUNES[course % TUNES.length]; this.next = Math.ceil(beat * 4); }
     /* Call every frame while the belt runs: queues the sixteenth notes due in the next moment. */
     music(beat, bpm, heat = 0, slow = false) {
+      this.out = this.band;
       if (this.tape && !this.taped && this.tape.sound && beat < LATE) this.taped = true;
       if (this.taped && this.ctx && this.ctx.state === 'running') return this.record(heat, slow);
       if (!this.ctx || this.ctx.state !== 'running') { this.next = Math.ceil(beat * 4); return; }
@@ -110,12 +113,15 @@
         }
       }
     }
+    /* The music steps back for a moment under a sound that matters. */
+    dip() { const g = this.band.gain, t = this.ctx.currentTime; g.cancelScheduledValues(t); g.setTargetAtTime(.55, t, .008); g.setTargetAtTime(1, t + .14, .09); }
     fx(name, mine = true) {
       if (!this.ctx || this.ctx.state !== 'running') return;
+      this.out = this.loud; if (name === 'streak' || mine && name !== 'dodge' && name !== 'land') this.dip();
       const t = this.ctx.currentTime, v = mine ? 1 : .25;
-      if (name === 'jump') this.tone(320, t, .16, { to: 780, vol: .22 * v });
-      if (name === 'crouch') this.tone(300, t, .12, { to: 150, vol: .24 * v, wave: 'triangle' });
-      if (name === 'dodge' && mine) this.tone(1320, t, .09, { vol: .08 });
+      if (name === 'jump') { this.tone(420, t, .17, { to: 1050, vol: .26 * v }); this.hiss(t, .07, 3200, .14 * v); }
+      if (name === 'crouch') { this.tone(620, t, .15, { to: 230, vol: .3 * v, wave: 'triangle' }); this.hiss(t, .09, 1500, .16 * v); }
+      if (name === 'dodge' && mine) this.tone(1568, t, .1, { vol: .13 });
       if (name === 'hit') { this.tone(220, t, .3, { to: 60, vol: .5 * v, wave: 'square' }); this.hiss(t, .2, 700, .6 * v); }
       if (name === 'out') { this.tone(900, t, .8, { to: 110, vol: .3 * v, wave: 'triangle' }); this.hiss(t, .3, 500, .6 * v); }
       if (name === 'streak') [0, 4, 7, 12].forEach((k, i) => this.tone(hz(74 + mine * 2 + k), t + i * .055, .16, { wave: 'triangle', vol: .17 }));   // here mine is the streak's level, 0 to 4
