@@ -128,7 +128,7 @@
     $('handnote').textContent = save.hand ? 'Slide your thumb between the buttons, or tap near them.' : 'Duck on the left, jump on the right.';
     $('soundset').setAttribute('aria-pressed', save.sound); $('soundset').textContent = save.sound ? 'On' : 'Off';
   }
-  function settings() { touch.clear(); lift(); hand(); $('settings').hidden = $('pads').hidden = false; document.body.classList.add('setting'); }
+  function settings() { $('gearslot').append($('controls')); hand(); $('settings').hidden = $('pads').hidden = false; document.body.classList.add('setting'); }
   function closeSettings() { $('settings').hidden = true; document.body.classList.remove('setting'); $('pads').hidden = !['count', 'play', 'pause'].includes(mode); }
 
   /* Playing with friends. The table screen has three faces: open or join, a friend's invite, and the waiting room. */
@@ -225,7 +225,7 @@
   }
   function resume() { count = 3; wait = 0; show('count'); }   // a fresh countdown, so you are never dropped into a hit
   function pause() {
-    $('stopped').textContent = sync ? 'Leave the match?' : 'Paused'; $('stopnote').textContent = sync ? 'Your friends keep playing without you.' : 'The belt is waiting for you.';
+    $('stopped').textContent = sync ? 'Leave the match?' : 'Paused'; $('stopnote').textContent = sync ? 'Your friends keep playing without you.' : 'The belt is waiting for you.'; $('stopslot').append($('controls')); hand();
     if (sync) { $('stop').hidden = !$('stop').hidden; return; }  // friends keep playing, so online this only asks if you want to leave
     if (mode === 'play' || mode === 'count') { touch.clear(); lift(); show('pause'); }
   }
@@ -323,7 +323,7 @@
 
   $('courses').onclick = e => { const b = e.target.closest('button'); if (b && !b.disabled) { save.course = +b.dataset.i; store(); title(); } };
   $('sound').onclick = () => { save.sound = !save.sound; store(); sound.unlock(); sound.mute(!save.sound); $('sound').setAttribute('aria-pressed', save.sound); };
-  $('gear').onclick = $('stopset').onclick = settings;
+  $('gear').onclick = settings;
   $('done').onclick = closeSettings;
   $('soundset').onclick = () => { $('sound').onclick(); hand(); };
   $('hands').onclick = e => { const b = e.target.closest('button'); if (b) { save.hand = b.dataset.hand; store(); hand(); } };
@@ -373,6 +373,18 @@
   addEventListener('resize', () => stage.resize());
 
   addEventListener('load', () => COURSES.forEach((_, i) => sound.fetch(i)));   // after the pictures, so the title is never held up
+  /* The web host lets phones keep an old copy for ten minutes. So ask what the newest build is, and if this is an older one, fetch it and start again.
+     Only from the title screen, and only once per build, so it can never interrupt a match or loop. */
+  async function update() {
+    if (!window.BUILD || mode !== 'title' || document.hidden) return;
+    try {
+      const r = await fetch('version.txt', { cache: 'no-store' }), newest = r.ok ? (await r.text()).trim() : ''; let tried = ''; try { tried = sessionStorage.getItem('tried'); } catch (e) { return; }
+      if (!/^[a-z0-9]{6,20}$/.test(newest) || newest === BUILD || tried === newest) return;
+      sessionStorage.setItem('tried', newest); await fetch(location.pathname, { cache: 'reload' });
+      if (mode === 'title') location.reload();
+    } catch (e) {}
+  }
+  document.addEventListener('visibilitychange', update); addEventListener('pageshow', update);
   if (!['left', 'right'].includes(save.hand)) save.hand = '';
   hand(); title(); arrive(); requestAnimationFrame(frame);
 }

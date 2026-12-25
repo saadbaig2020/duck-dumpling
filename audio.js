@@ -33,7 +33,7 @@
     fetch(course) {
       const T = TRACKS[course]; if (!T || this.tapes[course]) return;
       const t = this.tapes[course] = { ...T, data: null, sound: null };
-      fetch(T.src).then(r => { if (!r.ok) throw new Error('music'); return r.arrayBuffer(); }).then(d => { t.data = d; this.decode(t); }).catch(() => { delete this.tapes[course]; });
+      fetch(T.src + (window.BUILD ? '?v=' + BUILD : '')).then(r => { if (!r.ok) throw new Error('music'); return r.arrayBuffer(); }).then(d => { t.data = d; this.decode(t); }).catch(() => { delete this.tapes[course]; });
     }
     decode(t) {
       if (!this.ctx || !t || !t.data) return; const d = t.data; t.data = null;
