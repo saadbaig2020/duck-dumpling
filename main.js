@@ -54,7 +54,7 @@
   const hearts = i => { const n = match.players[i].hearts; $('h' + i).innerHTML = Array.from({ length: HEARTS }, (_, k) => heart(k < n)).join(''); $('p' + i).classList.toggle('out', !n); };
 
   function show(name) {
-    mode = name;
+    mode = name; if (name !== 'play') sound.hush();
     $('title').hidden = name !== 'title'; $('end').hidden = name !== 'end'; $('stop').hidden = name !== 'pause'; $('table').hidden = name !== 'table'; $('solo').hidden = name !== 'solo';
     $('hud').hidden = $('pads').hidden = !['count', 'play', 'pause'].includes(name); $('streak').hidden = $('combo').hidden = name !== 'play';
     if (name !== 'count') $('big').textContent = '';
@@ -263,7 +263,7 @@
       score(); if (comboTimer > 0 && (comboTimer -= real) <= 0) $('combo').textContent = '';
       if (goTimer > 0 && (goTimer -= dt) <= 0) $('big').textContent = '';
       if (match.over) beat += dt * match.bpm / 60; else beat = match.beat;   // keep rolling after the last hit
-      sound.music(beat, match.bpm * pace());
+      sound.music(beat, match.bpm * pace(), match.rushAt(match.beat) + (match.press - 1) * 3, pace() < 1);
       if (playing === 0 && match.beat < 20 && !match.players[me].out) {                            // teach with the first few obstacles
         const n = match.view(me).ahead[0], s = n && n.arrive - match.time; cue(n && s < .5 && s > -.1 ? n.kind : '');
       } else cue('');
@@ -346,9 +346,10 @@
   }
   addEventListener('hashchange', arrive);
   $('quit').onclick = () => free ? freeplay() : title();
-  document.addEventListener('visibilitychange', () => { if (document.hidden && !sync) pause(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { sound.hush(); if (!sync) pause(); } });
   addEventListener('blur', () => { touch.clear(); lift(); });
   addEventListener('resize', () => stage.resize());
 
+  addEventListener('load', () => COURSES.forEach((_, i) => sound.fetch(i)));   // after the pictures, so the title is never held up
   title(); arrive(); requestAnimationFrame(frame);
 }

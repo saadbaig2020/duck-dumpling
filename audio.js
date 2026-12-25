@@ -1,14 +1,18 @@
-/* Original music and effects, synthesised live so nothing is downloaded. The tune follows the match's beat clock,
-   so obstacles land on the beat and the song speeds up with the belt. */
+/* Music and effects. Effects are synthesised live. A course with an entry in TRACKS plays that recording, which speeds up only a little,
+   with more drums joining as the match gets harder. The others play a synthesised tune that follows the match's beat clock,
+   so obstacles land on the beat and the song speeds up with the belt. That tune also stands in while a recording is loading. */
 (function (root) {
   const TUNES = [
     { root: 57, scale: [0, 2, 4, 7, 9], chords: [0, 9, 5, 7], lead: '0.2.4.2.5...4.2.0.2.4.7.5.4.2...', wave: 'triangle' },
     { root: 55, scale: [0, 2, 3, 7, 9], chords: [0, 5, 3, 10], lead: '4..2..0.2..4..5.7..5..4.2.0.2...', wave: 'square' },
     { root: 60, scale: [0, 3, 5, 7, 10], chords: [0, 8, 3, 10], lead: '7.5.4.5.2.4.0...2.4.5.7.8.7.5.4.', wave: 'triangle' },
   ];
+  // Times are seconds in the file. After the first pass the music goes round between loop[0] and loop[1], which is exactly 48 bars.
+  const TRACKS = [{ src: 'market.mp3', bpm: 130, first: .05, loop: [14.81923, 103.43463], gain: .5 }, null, null];
+  const FASTER = .1, LATE = 8;     // how much quicker a recording plays at top speed; beats into a match after which a late download waits for the next one
   const hz = n => 440 * 2 ** ((n - 69) / 12);
   class Sound {
-    constructor() { this.ctx = null; this.on = true; this.next = 0; this.tune = TUNES[0]; }
+    constructor() { this.ctx = null; this.on = true; this.next = 0; this.tune = TUNES[0]; this.tapes = []; this.tape = null; this.playing = null; this.at = 0; }
     unlock() {
       if (!this.ctx) {
         const C = window.AudioContext || window.webkitAudioContext;
@@ -21,6 +25,50 @@
         for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
       }
       if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
+      this.tapes.forEach(t => this.decode(t));
+    }
+    /* Downloads a course's recording ahead of time. It can only be unpacked once the player has touched the screen. */
+    fetch(course) {
+      const T = TRACKS[course]; if (!T || this.tapes[course]) return;
+      const t = this.tapes[course] = { ...T, data: null, sound: null };
+      fetch(T.src).then(r => { if (!r.ok) throw new Error('music'); return r.arrayBuffer(); }).then(d => { t.data = d; this.decode(t); }).catch(() => { delete this.tapes[course]; });
+    }
+    decode(t) {
+      if (!this.ctx || !t || !t.data) return; const d = t.data; t.data = null;
+      this.ctx.decodeAudioData(d).then(s => { t.sound = s; }, () => {});
+    }
+    /* Starts, or carries on, the recording at the place it had reached. */
+    roll() {
+      const t = this.tape, s = this.ctx.createBufferSource(), g = this.ctx.createGain(), now = this.ctx.currentTime;
+      s.buffer = t.sound; s.loop = true; [s.loopStart, s.loopEnd] = t.loop; s.playbackRate.value = this.rate = 1;
+      g.gain.setValueAtTime(0, now); g.gain.linearRampToValueAtTime(t.gain, now + .03); s.connect(g); g.connect(this.master); s.start(now, this.at);
+      this.playing = { s, g }; this.clock = now;
+    }
+    /* Silences the recording and remembers the place. Safe to call at any time. */
+    hush() {
+      if (!this.playing) return; const { s, g } = this.playing, now = this.ctx.currentTime; this.track(); this.playing = null;
+      g.gain.cancelScheduledValues(now); g.gain.setTargetAtTime(0, now, .05); s.stop(now + .4);
+    }
+    track() {
+      const now = this.ctx.currentTime, [a, b] = this.tape.loop; this.at += (now - this.clock) * this.rate; this.clock = now;
+      if (this.at >= b) { this.at -= b - a; this.step -= 48 * 16; }
+    }
+    sixteenth() { return (this.at - this.tape.first) * this.tape.bpm / 15; }
+    /* heat: 0 at the start, 1 at top speed, more beyond it. */
+    record(heat, slow) {
+      if (!this.playing) { this.roll(); this.step = Math.ceil(this.sixteenth()); } else this.track();
+      const want = slow ? .55 : 1 + FASTER * Math.min(1, heat) + Math.min(.05, Math.max(0, heat - 1) * .1);
+      if (Math.abs(want - this.rate) > .002) this.playing.s.playbackRate.setValueAtTime(this.rate = want, this.clock);
+      const per = 15 / this.tape.bpm / this.rate, here = this.sixteenth();
+      while (this.step < here + .16 / per) {                                     // drums over the recording, on its own beat
+        const n = this.step++, at = this.clock + Math.max(0, (n - here) * per), s = n % 16, last = Math.floor(n / 16) % 4 === 3; if (n < 0 || slow) continue;
+        if (heat > .3 && s % 4 === 2) this.hiss(at, .05, 8500, .12);
+        if (heat > .6 && s % 2) this.hiss(at, .025, 9500, .07);
+        if (heat > .85 && s % 4 === 0) this.tone(140, at, .13, { to: 48, vol: .3 });
+        if (heat > .85 && s % 8 === 4) this.hiss(at, .1, 1700, .2);
+        if (heat > 1.1 && [3, 6, 11, 14].includes(s)) this.tone(s > 8 ? 210 : 270, at, .09, { to: 120, vol: .16, wave: 'triangle' });
+        if (heat > .6 && last && s > 11) this.hiss(at, .06, 2100, .1 + (s - 12) * .04);                                             // a roll into every fourth bar
+      }
     }
     mute(off) { this.on = !off; if (this.ctx) this.master.gain.setTargetAtTime(off ? 0 : .5, this.ctx.currentTime, .02); }
     tone(f, at, dur, { wave = 'sine', vol = .2, to = f } = {}) {
@@ -35,9 +83,13 @@
       g.gain.setValueAtTime(vol, at); g.gain.exponentialRampToValueAtTime(.0001, at + dur);
       s.connect(f); f.connect(g); g.connect(this.master); s.start(at); s.stop(at + dur);
     }
-    start(course, beat) { this.tune = TUNES[course % TUNES.length]; this.next = Math.ceil(beat * 4); }
+    start(course, beat) {
+      this.hush(); this.fetch(course); const t = this.tapes[course]; if (beat < 1 || this.tape !== t) this.at = t ? t.first - .05 : 0; this.tape = t || null; this.taped = !!(t && t.sound);
+      this.tune = TUNES[course % TUNES.length]; this.next = Math.ceil(beat * 4); }
     /* Call every frame while the belt runs: queues the sixteenth notes due in the next moment. */
-    music(beat, bpm) {
+    music(beat, bpm, heat = 0, slow = false) {
+      if (this.tape && !this.taped && this.tape.sound && beat < LATE) this.taped = true;
+      if (this.taped && this.ctx && this.ctx.state === 'running') return this.record(heat, slow);
       if (!this.ctx || this.ctx.state !== 'running') { this.next = Math.ceil(beat * 4); return; }
       let div = 1; while (bpm > 320) { bpm /= 2; div *= 2; }                     // very long matches: the band drops to half time and builds again
       beat /= div; if (div !== this.div) { this.div = div; this.next = Math.ceil(beat * 4); }
