@@ -277,6 +277,7 @@
       Object.assign(sun.shadow.camera, { left: -9, right: 9, top: 16, bottom: -9, near: 1, far: 45 });
       this.scene.add(sun, sun.target);
       this.still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+      this.me = 0; this.lanes = LANES.slice();
       this.dumplings = LANES.map((x, i) => { const d = dumpling(i); d.g.position.x = x; this.scene.add(d.g); return d; });
       this.marker = new T.Group(); const c = add(this.marker, geo.cone, mat('#ffffff', .6), 0, 0, 0, .2, .32, .2); c.rotation.x = Math.PI;
       this.halo = new T.Mesh(geo.ring, new T.MeshBasicMaterial({ color: '#ffffff' })); this.halo.rotation.x = Math.PI / 2; this.halo.scale.set(.78, .78, .3);
@@ -295,6 +296,8 @@
       this.at = new T.Vector3(); this.pos = new T.Vector3();
       this.resize();
     }
+    /* The person holding this phone always rides in the middle. */
+    seat(me) { this.me = this.focus = me; let k = 1; this.lanes = LANES.map((_, i) => i === me ? 0 : LANES[k++]); }
     setCourse(n) {
       if (this.course === n) return;
       this.course = n; const L = this.look = LOOKS[n];
@@ -405,7 +408,7 @@
       for (const o of this.things.values()) this.scene.remove(o.g); this.things.clear();
       for (const b of this.bits) this.scene.remove(b.m); this.bits = []; this.flashFor = 0; for (const q of this.rings) q.userData.life = 0;
       this.stray = []; this.slow = 0; this.party = false;
-      this.dumplings.forEach((d, i) => { d.body.add(d.hat); d.hat.position.copy(d.hatHome); d.hat.rotation.set(0, 0, 0); d.hat.scale.setScalar(1); d.hop = d.flip = 0; d.fly = null; d.spin = 0; d.squash = 1; d.vs = 0; d.g.visible = true; d.g.rotation.set(0, d.yaw, 0); d.g.position.set(LANES[i], 0, 0); });
+      this.dumplings.forEach((d, i) => { d.body.add(d.hat); d.hat.position.copy(d.hatHome); d.hat.rotation.set(0, 0, 0); d.hat.scale.setScalar(1); d.hop = d.flip = 0; d.fly = null; d.spin = 0; d.squash = 1; d.vs = 0; d.g.visible = true; d.g.rotation.set(0, d.yaw, 0); d.g.position.set(this.lanes[i], 0, 0); });
     }
     burst(x, y, z, col, n) {
       if (this.still) return;
@@ -416,15 +419,15 @@
     }
     ring(x, z, size) { const q = this.rings.find(q => q.userData.life <= 0); if (q) { q.userData = { life: .35, size }; q.position.set(x, .06, z); } }
     pow(p) { this.flashFor = .22; this.flash.position.set(p.x, p.y + .8, p.z - .2); this.flash.material.rotation = Math.random() * 3; }
-    event(e) {
+    event(e, match) {
       const d = this.dumplings[e.i], p = d && d.g.position;
       if (e.type === 'jump') { d.vs = 7; d.flip = !this.still && Math.random() < .15 ? 1 : 0; this.burst(p.x, .1, p.z, CREAM, 5); }
       if (e.type === 'land') { d.vs = -5; this.ring(p.x, p.z, 1.3); this.burst(p.x, .1, p.z, '#d9bfae', 3); }
       if (e.type === 'crouch') { d.vs = -7; this.burst(p.x, .1, p.z, '#d9bfae', 3); }
       if (e.type === 'over') { this.slow = 1.2; return; }                        // the last knockout plays out slowly
       if (e.type === 'dodge') d.look = Math.random() < .3 ? .55 : d.look;
-      if (e.type === 'hit') { d.spin = 1; d.vs = -8; this.pow(p); this.ring(p.x, p.z, 2.2); this.shake = e.i ? .2 : .6; this.burst(p.x, .7, p.z, DOUGH[e.i].skin, 9); }
-      if (e.type === 'out') { this.pow(p); this.ring(p.x, p.z, 3); d.fly = [(e.i === 0 ? (Math.random() < .5 ? -1 : 1) : e.i === 1 ? -1 : 1) * 4, 15, 4]; this.shake = e.i ? .35 : .8; this.focus = e.i; if (!e.i) this.slow = .8;
+      if (e.type === 'hit') { d.spin = 1; d.vs = -8; this.pow(p); this.ring(p.x, p.z, 2.2); this.shake = e.i !== this.me ? .2 : .6; this.burst(p.x, .7, p.z, DOUGH[e.i].skin, 9); }
+      if (e.type === 'out') { this.pow(p); this.ring(p.x, p.z, 3); d.fly = [(Math.sign(this.lanes[e.i]) || (Math.random() < .5 ? -1 : 1)) * 4, 15, 4]; this.shake = e.i !== this.me ? .35 : .8; this.focus = e.i; if (e.i === this.me && !match.online) this.slow = .8;
         if (e.i !== 1) { this.scene.attach(d.hat); this.stray.push({ m: d.hat, v: [(Math.random() - .5) * 5, 11, 1] }); }
         this.burst(p.x, .7, p.z, DOUGH[e.i].skin, 16); }
     }
@@ -516,15 +519,15 @@
         d.arms.forEach((m, k) => { const s = k ? 1 : -1; m.rotation.z = ease(m.rotation.z, s * (air || party ? 1.05 + Math.sin(t * 16) * .15 : down ? -.15 : -.5), dt, 18); m.rotation.y = ease(m.rotation.y, air || down || party ? 0 : swing, dt, 18); });
         if (d.tails) d.tails.forEach((q, k) => { q.rotation.x = -.35 + Math.sin(t * 11 + k * 1.3) * .22 + rise * .7; q.rotation.y = (k ? 1 : -1) * .25 + Math.sin(t * 8 + k) * .15; });
         const cheer = mode === 'done' && winner === i;
-        g.position.y = cheer ? Math.abs(Math.sin(t * 6)) * .7 : p && mode === 'play' ? p.y : 0;
+        g.position.y = cheer ? Math.abs(Math.sin(t * 6)) * .7 : p && mode === 'play' ? Math.max(0, p.y + p.slip) : 0;
         d.look = Math.max(0, d.look - dt);
-        d.yaw = ease(d.yaw, front ? Math.PI + (i - 1) * -.12 + Math.sin(t * 1.5 + i) * .12 : d.look > 0 ? (i ? 1.1 : -1.1) : 0, dt, 9);
+        d.yaw = ease(d.yaw, front ? Math.PI + Math.sign(this.lanes[i]) * -.12 + Math.sin(t * 1.5 + i) * .12 : d.look > 0 ? (this.lanes[i] > 0 ? 1.1 : -1.1) : 0, dt, 9);
         d.spin = Math.max(0, d.spin - dt * 1.4); g.rotation.set(0, d.yaw + d.spin * Math.PI * 4, 0);
         g.visible = !(p && p.safe > 0 && !d.spin && mode === 'play' && Math.floor(t * 14) % 2);
         const step = beat * Math.PI * 2 + i;
         d.feet.forEach((f, k) => { const a = step + k * Math.PI; f.position.z = -.04 + (p && p.y > 0 ? .1 : Math.sin(a) * (front ? .02 : .2)); f.position.y = .1 + (p && p.y > 0 ? .08 : Math.max(0, Math.cos(a)) * (front ? .02 : .12)); });
       });
-      const me = this.dumplings[0]; const show = me.g.visible && !me.fly;
+      const me = this.dumplings[this.me]; const show = me.g.visible && !me.fly;
       this.marker.visible = show && mode === 'play'; this.halo.visible = !me.fly && mode === 'play';
       this.marker.position.set(me.g.position.x, me.g.position.y + 1.7 * me.squash + 1.05 + Math.sin(t * 5) * .07, 0); this.halo.position.set(me.g.position.x, .04, 0);
 
@@ -535,9 +538,9 @@
         if (b.life <= 0) this.scene.remove(b.m); return b.life > 0;
       });
       const done = mode === 'done' && winner >= 0;
-      if (done && !this.party) { this.party = true; for (const m of this.confetti) { m.visible = !this.still; m.userData = { v: [(Math.random() - .5) * 9, 5 + Math.random() * 8, (Math.random() - .5) * 5], r: Math.random() * 9 }; m.position.set(LANES[winner], 1, 0); } }
+      if (done && !this.party) { this.party = true; for (const m of this.confetti) { m.visible = !this.still; m.userData = { v: [(Math.random() - .5) * 9, 5 + Math.random() * 8, (Math.random() - .5) * 5], r: Math.random() * 9 }; m.position.set(this.lanes[winner], 1, 0); } }
       if (!done) { if (this.confetti[0].visible) for (const m of this.confetti) m.visible = false; }
-      else for (const m of this.confetti) { const u = m.userData, k = Math.exp(-1.6 * dt); u.v[0] *= k; u.v[2] *= k; u.v[1] = Math.max(-1.5, u.v[1] - 11 * dt); m.position.x += (u.v[0] + Math.sin(t * 3 + u.r) * .5) * dt; m.position.y += u.v[1] * dt; m.position.z += u.v[2] * dt; m.rotation.set(t * 5 + u.r, u.r, t * 3); if (m.position.y < -.5) { m.position.set(LANES[winner] + (Math.random() - .5) * 7, 6, (Math.random() - .5) * 4); u.v = [0, -1.5, 0]; } }
+      else for (const m of this.confetti) { const u = m.userData, k = Math.exp(-1.6 * dt); u.v[0] *= k; u.v[2] *= k; u.v[1] = Math.max(-1.5, u.v[1] - 11 * dt); m.position.x += (u.v[0] + Math.sin(t * 3 + u.r) * .5) * dt; m.position.y += u.v[1] * dt; m.position.z += u.v[2] * dt; m.rotation.set(t * 5 + u.r, u.r, t * 3); if (m.position.y < -.5) { m.position.set(this.lanes[winner] + (Math.random() - .5) * 7, 6, (Math.random() - .5) * 4); u.v = [0, -1.5, 0]; } }
       this.slow = Math.max(0, this.slow - real); this.close = ease(this.close, done && this.cam.aspect < 1 ? 1 : 0, dt, 2.6); const zoom = this.zoom = ease(this.zoom || 0, this.slow > 0 && !this.still ? 1 : 0, real, 9);
       if (done) this.focus = winner;
       // Low and close on the title so you can see their faces, then up and behind to read the belt.
@@ -546,7 +549,7 @@
       this.shake = Math.max(0, this.shake - dt); const s = this.still ? 0 : this.shake;
       this.pos.set(-1.9 * (1 - q) + Math.sin(t * 90) * s * .3, ((a < 1 ? 5.1 : 6) * far) * (1 - q) + 2.6 * q + Math.sin(t * 77) * s * .25, (9.2 * far) * (1 - q) + (10.4 - 3.2 * this.close) * far * q);
       this.at.set(.6 * (1 - q), (a < 1 ? 1.65 : 1.2) * (1 - q) + (.9 - 2.7 * this.lift) * q, -4.6 * (1 - q));
-      const fx = LANES[this.focus]; this.at.x += fx * .8 * this.close * q; this.pos.x += fx * .5 * this.close * q; this.at.y += (a > .5 ? -.1 : .8) * this.close * q;
+      const fx = this.lanes[this.focus]; this.at.x += fx * .8 * this.close * q; this.pos.x += fx * .5 * this.close * q; this.at.y += (a > .5 ? -.1 : .8) * this.close * q;
       if (zoom > .01) { this.pos.lerp(this.at.clone().set(fx * .8 - .4, 2.6, 6.5), zoom * .4); this.at.lerp(new T.Vector3(fx, 1.6, -1), zoom * .5); } // push in on a knockout
       const wide = this.still || mode !== 'play' ? 0 : this.rush * 4, fov = (a < 1 ? 46 : 38) + wide; if (Math.abs(this.cam.fov - fov) > .05) { this.cam.fov = fov; this.cam.updateProjectionMatrix(); }
       if (this.back) this.back.scale.setScalar(a < 1 ? this.look.backdrop.tall : Math.max(1, a / 1.75)), this.back.position.set(this.pos.x, this.pos.y, this.pos.z - 74);

@@ -1,6 +1,7 @@
 /* Match rules. No drawing, sound, touch or bot code lives here.
    The match advances in fixed ticks from a seed plus one {jump, crouch} input per player per tick,
-   so the same inputs always replay the same match. Online play can send those inputs. */
+   so the same inputs always replay the same match.
+   Online, every phone runs the whole match and decides only the hits of the players it owns; the rest arrive through receive(), strike(), leave() and finish(). */
 (function (root) {
   const TICK = 1 / 120;
   const UNITS = 6.2;            // belt travel per beat at the start of a match
@@ -13,6 +14,7 @@
   const LOW_TOP = 0.55, HIGH_BOTTOM = 0.85, HALF = 0.28, BODY = 0.28;
   const HEARTS = 3, SAFE_TIME = 1.3, BUFFER = 0.12, MIN_CROUCH = 0.16;
   const FLIP_BEATS = 2.4, FLIP_TIME = .8; // a shutter settles this long before it arrives, whichever is longer
+  const REWIND = 150;           // ticks of a remote player's past kept, so an input that arrives late can still be applied when it happened
   const TIGHTEN = .2;           // at top speed these gaps shrink by this much
   // Fewest seconds from the end of one obstacle to the next, so that full speed stays possible to clear.
   const ROOM = { low: { low: .8, high: .52, flip: .8 }, high: { low: .42, high: .3, flip: .42 }, flip: { low: .8, high: .52, flip: .8 } };
@@ -52,14 +54,15 @@
   }
 
   class Match {
-    constructor({ seed = 1, course = 0, players }) {
+    constructor({ seed = 1, course = 0, players, online = false }) {
+      this.online = online; this.report = null;          // report(player, obstacle) is called for every hit this phone decides
       this.course = COURSES[course];
       this.rand = rng(seed);
       this.tick = 0; this.beat = 0; this.cursor = 7; this.nextId = 1;
       this.obstacles = []; this.events = []; this.over = false; this.lastPattern = null; this.tail = null;
       this.players = players.map((p, i) => ({
         i, id: p.id, y: 0, vy: 0, crouch: false, crouchFor: 0, buffer: 0, held: false, ducked: false, drop: false,
-        hearts: HEARTS, safe: 0, out: false, place: 0, dodged: 0, streak: 0, best: 0, hits: {},
+        hearts: HEARTS, safe: 0, out: false, place: 0, dodged: 0, streak: 0, best: 0, hits: {}, outAt: 0, left: false, remote: false, input: {}, inbox: [], log: [], slip: 0,
       }));
       this.fill();
     }
@@ -127,7 +130,7 @@
       this.tick++;
       this.beat += TICK * this.bpm / 60;
       this.fill();
-      for (const p of this.players) if (!p.out) this.move(p, inputs[p.i] || {});
+      for (const p of this.players) if (!p.out) { if (p.remote) this.follow(p); else this.move(p, inputs[p.i] || {}); }
       this.collide();
       while (this.obstacles.length && this.travel(this.beat) - this.travel(this.obstacles[0].beat + this.obstacles[0].len) > 12) this.obstacles.shift();
     }
@@ -152,6 +155,41 @@
         if (p.y <= 0) { p.y = 0; p.vy = 0; this.events.push({ type: 'land', i: p.i }); }
       }
     }
+    /* Online: a player owned by another phone keeps its last known input until a new one arrives. */
+    follow(p) {
+      while (p.inbox.length && p.inbox[0].tick <= this.tick) p.input = p.inbox.shift().input;
+      p.log.push({ tick: this.tick, was: Match.pose(p), input: p.input }); if (p.log.length > REWIND) p.log.shift();
+      this.move(p, p.input); p.slip *= .93;
+    }
+    static pose(p) { const { y, vy, crouch, crouchFor, buffer, held, ducked, drop, jumpTime } = p; return { y, vy, crouch, crouchFor, buffer, held, ducked, drop, jumpTime }; }
+    receive(i, tick, input) {
+      const p = this.players[i]; if (p.out) return;
+      if (tick > this.tick) { p.inbox.push({ tick, input }); return; }
+      const from = p.log.findIndex(e => e.tick >= tick), was = Match.pose(p), safe = p.safe, heard = this.events.length;
+      p.input = input; if (from < 0) return;
+      Object.assign(p, p.log[from].was);                 // go back to that moment and play it again with the right input
+      for (const e of p.log.slice(from)) { e.was = Match.pose(p); e.input = input; this.move(p, input); }
+      p.safe = safe; this.events.length = heard; p.slip += was.y - p.y;   // the drawing slides over the correction instead of jumping
+      if (p.y > 0 && was.y <= 0) this.events.push({ type: 'jump', i }); if (p.y <= 0 && was.y > 0) this.events.push({ type: 'land', i });
+      if (p.crouch && !was.crouch) this.events.push({ type: 'crouch', i });
+    }
+    strike(i, { tick, id, hearts, dodged, best }) {
+      const p = this.players[i]; if (p.out) return;
+      Object.assign(p, { hearts, dodged, best, streak: 0, safe: Math.max(0, SAFE_TIME - (this.tick - tick) * TICK) }); p.hits[id] = true;
+      if (!hearts) { p.out = true; p.outAt = tick; }
+      this.events.push({ type: hearts ? 'hit' : 'out', i });
+    }
+    leave(i, tick) { const p = this.players[i]; p.left = true; if (p.out) return; p.out = true; p.outAt = tick; p.hearts = 0; this.events.push({ type: 'out', i, left: true }); }
+    /* Places by who fell last; the same instant is split by dodges, then by best streak, then shared. */
+    ranking() {
+      const at = p => p.out ? p.outAt : Infinity, ahead = (a, b) => a.left - b.left || (at(a) === at(b) ? 0 : at(b) - at(a)) || b.dodged - a.dodged || b.best - a.best;
+      return this.players.map(p => 1 + this.players.filter(q => ahead(q, p) < 0).length);
+    }
+    finish(places) {
+      if (this.over) return;
+      this.players.forEach((p, i) => { p.place = places[i]; if (!p.out && p.place > 1) { p.out = true; p.hearts = 0; this.events.push({ type: 'out', i }); } });
+      this.over = true; this.events.push({ type: 'over' });
+    }
     collide() {
       const struck = [], here = this.travel(this.beat);
       for (const o of this.obstacles) {
@@ -167,14 +205,21 @@
           continue;
         }
         for (const p of this.players) {
-          if (p.out || p.hits[o.id]) continue;
+          if (p.out || p.remote || p.hits[o.id]) continue;
           const touch = o.kind === L ? p.y < LOW_TOP : p.y + (p.crouch ? CROUCH : STAND) > HIGH_BOTTOM;
           if (!touch) continue;
           p.hits[o.id] = true;                             // passing through while safe earns no dodge
-          if (p.safe <= 0) struck.push(p);
+          if (p.safe <= 0) { p.by = o.id; struck.push(p); }
         }
       }
       if (!struck.length) return;
+      if (this.online) {                                 // no sudden death: the phones compare the exact moment of each fall instead
+        for (const p of struck) {
+          p.streak = 0; p.safe = SAFE_TIME; p.hearts--; if (!p.hearts) { p.out = true; p.outAt = this.tick; }
+          this.events.push({ type: p.hearts ? 'hit' : 'out', i: p.i }); if (this.report) this.report(p, p.by);
+        }
+        return;
+      }
       const alive = this.alive, falling = struck.filter(p => p.hearts === 1);
       const suddenDeath = falling.length === alive.length; // never end with nobody left
       for (const p of struck) {
