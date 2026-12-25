@@ -54,7 +54,7 @@
   }
 
   class Match {
-    constructor({ seed = 1, course = 0, players, online = false, solo = false }) {
+    constructor({ seed = 1, course = 0, players, online = false, solo = false, seats = null }) {
       this.online = online; this.solo = solo;             // solo: one player, until the last heart is gone
       this.report = null;          // report(player, obstacle) is called for every hit this phone decides
       this.course = COURSES[course];
@@ -65,6 +65,7 @@
         i, id: p.id, y: 0, vy: 0, crouch: false, crouchFor: 0, buffer: 0, held: false, ducked: false, drop: false,
         hearts: HEARTS, safe: 0, out: false, place: 0, dodged: 0, streak: 0, best: 0, hits: {}, outAt: 0, left: false, remote: false, input: {}, inbox: [], log: [], slip: 0,
       }));
+      if (seats) for (const p of this.players) if (!seats.includes(p.i)) Object.assign(p, { absent: true, out: true, outAt: -1, hearts: 0, place: 3 });   // an empty spot: nobody there at all
       this.fill();
     }
     get intensity() { return Math.min(1, this.beat / this.course.ramp); }
@@ -183,7 +184,7 @@
     leave(i, tick) { const p = this.players[i]; p.left = true; if (p.out) return; p.out = true; p.outAt = tick; p.hearts = 0; this.events.push({ type: 'out', i, left: true }); }
     /* Places by who fell last; the same instant is split by dodges, then by best streak, then shared. */
     ranking() {
-      const at = p => p.out ? p.outAt : Infinity, ahead = (a, b) => a.left - b.left || (at(a) === at(b) ? 0 : at(b) - at(a)) || b.dodged - a.dodged || b.best - a.best;
+      const at = p => p.out ? p.outAt : Infinity, ahead = (a, b) => (a.absent || 0) - (b.absent || 0) || a.left - b.left || (at(a) === at(b) ? 0 : at(b) - at(a)) || b.dodged - a.dodged || b.best - a.best;
       return this.players.map(p => 1 + this.players.filter(q => ahead(q, p) < 0).length);
     }
     finish(places) {

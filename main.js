@@ -26,9 +26,9 @@
   sound.mute(!save.sound);
 
   const heart = full => `<svg class="${full ? '' : 'x'}" viewBox="0 0 24 22"><path d="M12 21C4 15 1 11 1 7a6 6 0 0 1 11-3.3A6 6 0 0 1 23 7c0 4-3 8-11 14z"/></svg>`;
-  const seating = () => [me, ...CAST.keys()].filter((i, k, a) => a.indexOf(i) === k);
-  function cards() { $('cards').innerHTML = (free ? [0] : seating()).map(i => `<div class="p${i === me ? ' me' : ''}" id="p${i}" style="--c:${CAST[i].c}"><b><i class="f${i}"></i>${i === me ? `<em id="s${i}">0</em>` : CAST[i].name}</b><div class="r"><div class="h" id="h${i}"></div>${i === me ? '<small>You</small>' : `<em id="s${i}">0</em>`}</div></div>`).join('') + (free ? `<div class="p goal"><b>To beat</b><div class="r"><em>${scores.best(playing) || '–'}</em></div></div>` : ''); points = [0, 0, 0]; $('combo').textContent = ''; }
-  /* One point per dodge, for all three. */
+  const seating = () => match.players.filter(p => !p.absent).map(p => p.i).sort((a, b) => (b === me) - (a === me));    // this phone's own player first
+  function cards() { $('cards').innerHTML = seating().map(i => `<div class="p${i === me ? ' me' : ''}" id="p${i}" style="--c:${CAST[i].c}"><b><i class="f${i}"></i>${i === me ? `<em id="s${i}">0</em>` : CAST[i].name}</b><div class="r"><div class="h" id="h${i}"></div>${i === me ? '<small>You</small>' : `<em id="s${i}">0</em>`}</div></div>`).join('') + (free ? `<div class="p goal"><b>To beat</b><div class="r"><em>${scores.best(playing) || '–'}</em></div></div>` : ''); points = [0, 0, 0]; $('combo').textContent = ''; }
+  /* One point per dodge, for everyone. */
   let points = [0, 0, 0];
   function score() {
     for (const p of match.players) if (p.dodged !== points[p.i]) {
@@ -67,7 +67,7 @@
   }
   function ready(course) {                                       // shared by both kinds of match
     touch.clear(); lift(); beat = 0; debt = 0; count = 3; wait = .1; winner = -1; after = 0; streakTimer = 0; goTimer = 0; cue('');
-    playing = course; stage.seat(me, free); stage.setCourse(course); stage.reset(); cards(); match.players.forEach((_, i) => hearts(i)); $('streak').textContent = '';
+    playing = course; stage.seat(me, seating()); stage.setCourse(course); stage.reset(); cards(); seating().forEach(hearts); $('streak').textContent = '';
     show('count');
   }
   function begin() {
@@ -85,7 +85,7 @@
     drivers = [touch]; ready(solo);
   }
   function freeplay() {
-    leave(); free = true; me = 0; match = null; winner = -1; stage.seat(0, true); stage.setCourse(solo); stage.reset();
+    leave(); free = true; me = 0; match = null; winner = -1; stage.seat(0, [0]); stage.setCourse(solo); stage.reset();
     $('levels').innerHTML = COURSES.map((c, i) => `<button data-i="${i}" class="c${i}" aria-pressed="${i === solo}">${c.name}<small>${scores.best(i) ? 'Best ' + scores.best(i) : 'New'}</small></button>`).join('');
     show('solo'); board($('board'), solo); sign($('soloname'));
   }
@@ -147,14 +147,14 @@
   function seats() {
     if (!room) return;
     const sat = room.me >= 0, boss = sat && room.leader === room.me, n = room.seats.size, friends = sat ? room.others.length : 0, here = sat ? room.here : [], ready = here.length > 1;
-    me = sat ? room.me : 0; stage.seat(me); if (mode === 'table') { stage.reset(); stage.setCourse(room.course); }
+    me = sat ? room.me : 0; stage.seat(me, friends === 1 ? [...room.seats.keys()] : undefined); if (mode === 'table') { stage.reset(); stage.setCourse(room.course); }
     $('code').textContent = room.code || '·····';
-    $('seats').innerHTML = CAST.map((p, i) => `<li class="${sat && i === me ? 'me' : ''}" style="--c:${p.c}"><i class="f${i}"></i><span>${p.name}</span><span>${!sat ? '…' : i === me ? 'You' : room.seats.has(i) ? here.includes(i) ? 'Friend' : 'Away…' : friends ? 'Bot' : !room.host ? 'Empty' : i === 1 ? 'Waiting…' : 'Bot or friend'}</span></li>`).join('');
+    $('seats').innerHTML = CAST.map((p, i) => `<li class="${sat && i === me ? 'me' : ''}" style="--c:${p.c}"><i class="f${i}"></i><span>${p.name}</span><span>${!sat ? '…' : i === me ? 'You' : room.seats.has(i) ? here.includes(i) ? 'Friend' : 'Away…' : !room.host ? 'Empty' : friends || i === 1 ? 'Waiting…' : 'One more friend'}</span></li>`).join('');
     $('menu').innerHTML = COURSES.map((c, i) => `<button data-i="${i}" class="c${i}" aria-pressed="${i === room.course}" ${boss && room.host ? '' : 'disabled'}>${c.name}</button>`).join('');
     $('seats').hidden = $('menu').hidden = !sat;
     $('invite').hidden = !room.host || n > 2; $('invite').disabled = room.state !== 'open'; $('invite').classList.toggle('alt', friends > 0);
     $('deal').hidden = !(boss && ready);
-    $('hint').textContent = SAY[room.state] || (boss ? friends && !ready ? 'Your friend is away from the game for a moment.' : friends ? n > 2 ? 'Everyone is here.' : 'Start now with one bot, or invite one more friend.' : room.host ? 'Send the invite, then come back here.' : 'Your friends have left the table.' : here.includes(room.leader) ? `${CAST[room.leader].name} starts the match.` : `${CAST[room.leader].name} is away from the game for a moment, maybe sending an invite.`);
+    $('hint').textContent = SAY[room.state] || (boss ? friends && !ready ? 'Your friend is away from the game for a moment.' : friends ? n > 2 ? 'Everyone is here.' : 'Start now, just the two of you, or invite one more friend.' : room.host ? 'Send the invite, then come back here.' : 'Your friends have left the table.' : here.includes(room.leader) ? `${CAST[room.leader].name} starts the match.` : `${CAST[room.leader].name} is away from the game for a moment, maybe sending an invite.`);
   }
   let sitting = 0;
   async function sit(code) {
@@ -187,7 +187,7 @@
   function start(seed, course, seated, lead) {
     me = room.me; humans = seated; ended = null; room.course = course; room.playing = true;
     for (const s of humans) if (room.seats.has(s)) room.seats.get(s).heard = performance.now();
-    match = new Match({ seed, course, players: CAST, online: true });
+    match = new Match({ seed, course, players: CAST, online: true, seats: humans });
     drivers = CAST.map((_, i) => i === me ? touch : new Controllers.BotController({ rand: rng(seed + 11 + i), ...BOTS[course][i ? i - 1 : 0] }));
     sync = new Sync({ room, match, me, humans, drivers, start: performance.now() + lead });
     ready(course);
@@ -217,7 +217,7 @@
     sound.fx(mine.place === 1 ? 'win' : 'lose'); stage.reset(); match = null; show('end');
   }
   function ranks() {
-    $('ranks').innerHTML = [...match.players].sort((a, b) => a.place - b.place).map(p => `<li class="${p.i === me ? 'me' : ''}" style="--c:${CAST[p.i].c}"><span>${p.place}</span><i class="f${p.i}"></i><span>${p.i === me ? `You (${CAST[p.i].name})` : CAST[p.i].name + (sync && !humans.includes(p.i) ? ' (bot)' : '')}</span><span>${p.left ? 'Left' : p.dodged + (p.dodged === 1 ? ' point' : ' points')}</span></li>`).join('');
+    $('ranks').innerHTML = match.players.filter(p => !p.absent).sort((a, b) => a.place - b.place).map(p => `<li class="${p.i === me ? 'me' : ''}" style="--c:${CAST[p.i].c}"><span>${p.place}</span><i class="f${p.i}"></i><span>${p.i === me ? `You (${CAST[p.i].name})` : CAST[p.i].name}</span><span>${p.left ? 'Left' : p.dodged + (p.dodged === 1 ? ' point' : ' points')}</span></li>`).join('');
   }
   function finishOnline() {
     const mine = match.players[me], first = match.players.filter(p => p.place === 1);
@@ -228,7 +228,7 @@
   }
   function resume() { count = 3; wait = 0; show('count'); }   // a fresh countdown, so you are never dropped into a hit
   function pause() {
-    $('stopped').textContent = sync ? 'Leave the match?' : 'Paused'; $('stopnote').textContent = sync ? 'Your friends keep playing without you.' : 'The belt is waiting for you.'; $('stopslot').append($('controls')); hand();
+    $('stopped').textContent = sync ? 'Leave the match?' : 'Paused'; $('stopnote').textContent = sync ? humans.length > 2 ? 'Your friends keep playing without you.' : 'Your friend wins if you leave now.' : 'The belt is waiting for you.'; $('stopslot').append($('controls')); hand();
     if (sync) { $('stop').hidden = !$('stop').hidden; return; }  // friends keep playing, so online this only asks if you want to leave
     if (mode === 'play' || mode === 'count') { touch.clear(); lift(); show('pause'); }
   }
