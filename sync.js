@@ -2,12 +2,13 @@
    Each phone runs the match on the same clock and seed. A phone decides the hits of its own player, so touch never lags, and tells the others.
    The referee is the lowest seat still connected: it also steers the bot, and names the places once one player is left. */
 (function (root) {
-  const TICK = root.Sim.TICK, GONE = 6000, BEAT = 200, LATE = 30;   // ms of silence before a player is out, ms between heartbeats, ticks of catching up during which touch is ignored
+  const TICK = root.Sim.TICK, GONE = 6000, BEAT = 400, LATE = 30;   // ms of silence before a player is out, ms between heartbeats, ticks of catching up during which touch is ignored
   const whole = n => Number.isInteger(n) && n >= 0 && n < 1e7;
   class Sync {
     constructor({ room, match, me, humans, drivers, start }) {
       Object.assign(this, { room, match, me, humans, drivers, start }); this.live = new Set(humans); this.known = [0, 0, 0]; this.sent = [0, 0, 0]; this.last = null; this.next = 0;
-      match.report = (p, id) => room.send({ t: 'hit', p: p.i, k: match.tick, id, h: p.hearts, d: p.dodged, b: p.best });
+      this.hits = [];                                                // the latest hit of each player this phone decides, repeated with every heartbeat
+      match.report = (p, id) => { const hit = { p: p.i, k: match.tick, id, h: p.hearts, d: p.dodged, b: p.best }; this.hits[p.i] = hit; room.send({ t: 'hit', ...hit }); };
       this.own();
     }
     get referee() { return Math.min(...this.live); }
@@ -26,13 +27,14 @@
         });
         m.step(inputs);
       }
-      if (!m.over && now >= this.next && m.tick > 0) { this.next = now + BEAT; const p = m.players[this.me]; this.room.send({ t: 'at', k: m.tick, d: p.dodged, b: p.best }); }
+      if (!m.over && now >= this.next && m.tick > 0) { this.next = now + BEAT; const p = m.players[this.me]; this.room.send({ t: 'at', k: m.tick, d: p.dodged, b: p.best, z: this.hits.filter(Boolean) }); }
       for (const s of this.live) if (s !== this.me && this.room.silent(s) > GONE) this.drop(s);
       this.judge(); return true;
     }
     drop(s) { if (!this.live.delete(s)) return; this.match.leave(s, this.known[s]); this.own(); }
     hear(from, m, now) {
       if (!this.live.has(from) || this.match.over) return;
+      if (m.t === 'at' && Array.isArray(m.z)) for (const h of m.z.slice(0, 3)) if (h) this.hear(from, { ...h, t: 'hit' }, now);
       const mine = whole(m.p) && m.p < 3 && this.owner(m.p) === from;
       if (whole(m.k)) this.known[from] = Math.max(this.known[from], m.k);
       if (m.t === 'in' && mine && whole(m.k)) this.match.receive(m.p, m.k, { jump: !!(m.x & 1), crouch: !!(m.x & 2) });
@@ -51,7 +53,7 @@
       const up = m.alive; if (up.length > 1) return;
       const last = Math.max(...m.players.map(p => p.outAt));
       if (up.some(p => p.remote && this.known[this.owner(p.i)] < last)) return;    // they may have fallen first and the news is still on its way
-      const w = m.ranking(); this.room.send({ t: 'end', w, d: m.players.map(p => p.dodged), b: m.players.map(p => p.best) }); m.finish(w);
+      const w = m.ranking(); this.ended = { t: 'end', w, d: m.players.map(p => p.dodged), b: m.players.map(p => p.best) }; this.room.send(this.ended); m.finish(w);
     }
   }
   root.Sync = Sync;

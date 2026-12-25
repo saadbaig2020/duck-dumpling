@@ -19,7 +19,7 @@
   const stage = new Stage($('view')), sound = new Sound(), touch = new Controllers.TouchController();
   let mode = 'title', playing = 0, match = null, drivers = [], beat = 0, debt = 0, wait = 0, count = 0, winner = -1, after = 0, streakTimer = 0, goTimer = 0, comboTimer = 0;
   // me = this phone's dumpling: always Pip alone, any of the three with friends. room and sync only exist online.
-  let me = 0, room = null, sync = null, humans = [0], asked = '', free = false;
+  let me = 0, room = null, sync = null, humans = [0], ended = null, asked = '', free = false;
   const scores = new Scores(/(^|\.)github\.io$|^localhost$/.test(location.hostname));
   const HOME = 'https://saadbaig2020.github.io/duck-dumpling/', online = /(^|\.)github\.io$|^localhost$/.test(location.hostname);
   const who = i => i === me ? 'You' : CAST[i].name;
@@ -132,7 +132,7 @@
   function closeSettings() { $('settings').hidden = true; document.body.classList.remove('setting'); $('pads').hidden = !['count', 'play', 'pause'].includes(mode); }
 
   /* Playing with friends. The table screen has three faces: open or join, a friend's invite, and the waiting room. */
-  function leave() { if (room) { room.close(); room = null; } sync = null; }
+  function leave() { sitting++; if (room) { room.close(); room = null; } sync = null; }
   function table(face, note = '') {
     free = false; $('end').classList.remove('free');
     if (mode !== 'table') { match = null; sync = null; winner = -1; stage.reset(); }
@@ -142,30 +142,32 @@
     connecting: 'Setting the table…', offline: 'Can’t reach the internet meeting point. Trying again…', unsupported: 'This browser can’t play online. Try Safari or Chrome.',
     finding: 'Looking for the table. Ask your friend to keep the game open on their phone.', busy: 'They’re in the middle of a match. You’ll sit down when it ends.',
     full: 'That table already has three players.', version: 'One of you has an older copy of the game. Refresh the page on both phones.',
-    blocked: 'Your phones found each other, but this network is stopping them from linking up. Put both on the same Wi-Fi, or try mobile data. Still trying…',
+    blocked: 'Your phones can’t reach each other yet. Check that your friend has the game open on their screen. Still trying…', none: 'No table with that code is open. Check the code, or ask your friend for a new invite.',
   };
   function seats() {
     if (!room) return;
-    const sat = room.me >= 0, boss = sat && room.leader === room.me, n = room.seats.size, friends = sat ? room.others.length : 0;
+    const sat = room.me >= 0, boss = sat && room.leader === room.me, n = room.seats.size, friends = sat ? room.others.length : 0, here = sat ? room.here : [], ready = here.length > 1;
     me = sat ? room.me : 0; stage.seat(me); if (mode === 'table') { stage.reset(); stage.setCourse(room.course); }
     $('code').textContent = room.code || '·····';
-    $('seats').innerHTML = CAST.map((p, i) => `<li class="${sat && i === me ? 'me' : ''}" style="--c:${p.c}"><i class="f${i}"></i><span>${p.name}</span><span>${!sat ? '…' : i === me ? 'You' : room.seats.has(i) ? 'Friend' : friends ? 'Bot' : !room.host ? 'Empty' : i === 1 ? 'Waiting…' : 'Bot or friend'}</span></li>`).join('');
+    $('seats').innerHTML = CAST.map((p, i) => `<li class="${sat && i === me ? 'me' : ''}" style="--c:${p.c}"><i class="f${i}"></i><span>${p.name}</span><span>${!sat ? '…' : i === me ? 'You' : room.seats.has(i) ? here.includes(i) ? 'Friend' : 'Away…' : friends ? 'Bot' : !room.host ? 'Empty' : i === 1 ? 'Waiting…' : 'Bot or friend'}</span></li>`).join('');
     $('menu').innerHTML = COURSES.map((c, i) => `<button data-i="${i}" class="c${i}" aria-pressed="${i === room.course}" ${boss && room.host ? '' : 'disabled'}>${c.name}</button>`).join('');
     $('seats').hidden = $('menu').hidden = !sat;
     $('invite').hidden = !room.host || n > 2; $('invite').disabled = room.state !== 'open'; $('invite').classList.toggle('alt', friends > 0);
-    $('deal').hidden = !(boss && friends);
-    $('hint').textContent = SAY[room.state] || (boss ? friends ? n > 2 ? 'Everyone is here.' : 'Start now with one bot, or invite one more friend.' : room.host ? 'Send the invite, then come back here.' : 'Your friends have left the table.' : `${CAST[room.leader].name} starts the match.`);
+    $('deal').hidden = !(boss && ready);
+    $('hint').textContent = SAY[room.state] || (boss ? friends && !ready ? 'Your friend is away from the game for a moment.' : friends ? n > 2 ? 'Everyone is here.' : 'Start now with one bot, or invite one more friend.' : room.host ? 'Send the invite, then come back here.' : 'Your friends have left the table.' : here.includes(room.leader) ? `${CAST[room.leader].name} starts the match.` : `${CAST[room.leader].name} is away from the game for a moment, maybe sending an invite.`);
   }
-  function sit(code) {
-    leave(); sound.unlock();
-    const r = room = new Net.Room({
+  let sitting = 0;
+  async function sit(code) {
+    leave(); sound.unlock(); const turn = ++sitting; table('wait'); $('code').textContent = code || '·····'; $('hint').textContent = SAY.connecting; for (const id of ['seats', 'menu', 'invite', 'deal']) $(id).hidden = true; $('invite').disabled = true;
+    const Kind = await Net.best(); if (turn !== sitting || mode !== 'table') return;
+    const r = room = new Kind({
       status: () => { if (r === room) seats(); },
       table: () => { if (r !== room) return; if (mode === 'table') seats(); else if (mode === 'end') endButtons(); },
       message: (from, m) => { if (r === room) hear(from, m); },
       left: s => {
         if (r !== room) return;
         if (sync && (mode === 'play' || mode === 'count')) sync.drop(s);
-        else if (s === 0 && mode === 'table' && !room.others.length) { leave(); table('open', 'Your friend closed the table.'); }
+        else if (s === 0 && room.orphan && mode === 'table' && !room.others.length) { leave(); table('open', 'Your friend closed the table.'); }
       },
     }, code);
     if (!code) r.course = save.course;
@@ -174,15 +176,16 @@
   function hear(from, m) {
     if (m.t === 'start' && from === room.leader && COURSES[m.course] && Number.isInteger(m.seed) && Array.isArray(m.seats) && m.seats.every(s => s === 0 || s === 1 || s === 2) && m.seats.includes(room.me) && m.lead > 0 && m.lead < 1e4)
       start(m.seed, m.course, m.seats, m.lead - Math.min(500, room.rtt(from) / 2));
+    else if (m.t === 'at' && (!sync || match.over) && (sync ? sync.ended : ended)) room.send(sync ? sync.ended : ended, from);      // that phone missed the result
     else if (sync) sync.hear(from, m, performance.now());
   }
   function deal() {
-    if (!room || room.leader !== room.me || !room.others.length) return;
-    const m = { t: 'start', seed: Math.random() * 2 ** 31 | 0, course: room.course, seats: [...room.seats.keys()].sort(), lead: LEAD };
+    if (!room || room.leader !== room.me || room.here.length < 2) return;
+    const m = { t: 'start', seed: Math.random() * 2 ** 31 | 0, course: room.course, seats: room.here.sort(), lead: LEAD };
     room.send(m); start(m.seed, m.course, m.seats, LEAD);
   }
   function start(seed, course, seated, lead) {
-    me = room.me; humans = seated; room.course = course; room.playing = true;
+    me = room.me; humans = seated; ended = null; room.course = course; room.playing = true;
     for (const s of humans) if (room.seats.has(s)) room.seats.get(s).heard = performance.now();
     match = new Match({ seed, course, players: CAST, online: true });
     drivers = CAST.map((_, i) => i === me ? touch : new Controllers.BotController({ rand: rng(seed + 11 + i), ...BOTS[course][i ? i - 1 : 0] }));
@@ -192,7 +195,7 @@
   function endButtons() {
     const again = $('again'), next = $('next'); again.disabled = false;
     if (!room) return;
-    const friends = room.me >= 0 ? room.others.length : 0, boss = friends && room.leader === room.me;
+    const friends = room.me >= 0 ? room.here.length - 1 : 0, boss = friends && room.leader === room.me;
     again.textContent = boss ? 'Play again' : friends ? `Waiting for ${CAST[room.leader].name}` : 'Back to the table'; again.disabled = !!friends && !boss;
     next.textContent = friends ? 'Back to the table' : 'Leave the table';
   }
@@ -221,7 +224,7 @@
     winner = first.includes(mine) ? me : first[0].i;
     $('verdict').textContent = first.length > 1 && first.includes(mine) ? 'A tie!' : mine.place === 1 ? 'You win!' : `${CAST[winner].name} wins`;
     $('detail').textContent = first.length > 1 && first.includes(mine) ? 'You fell at the very same moment.' : `You scored ${mine.dodged}, with ${mine.best} in a row.`;
-    ranks(); sound.fx(mine.place === 1 ? 'win' : 'lose'); stage.reset(); const gone = humans.filter(i => !sync.live.has(i)); match = null; sync = null; gone.forEach(i => room.free(i)); room.rest(); $('next').dataset.go = ''; show('end'); endButtons();
+    ranks(); sound.fx(mine.place === 1 ? 'win' : 'lose'); stage.reset(); const gone = humans.filter(i => !sync.live.has(i)); match = null; ended = sync.ended || null; sync = null; gone.forEach(i => room.free(i)); room.rest(); $('next').dataset.go = ''; show('end'); endButtons();
   }
   function resume() { count = 3; wait = 0; show('count'); }   // a fresh countdown, so you are never dropped into a hit
   function pause() {
@@ -252,7 +255,7 @@
   /* Online the match follows the shared clock, not this phone's frames. */
   function pump() {
     if (sync.run(performance.now())) return true;
-    room.rest(); table('wait', 'Your phone was away too long, so the others played on. You’re in the next one.'); return false;
+    room.rest(false); table('wait', 'Your phone was away too long, so the others played on. You’re in the next one.'); return false;
   }
   setInterval(() => { if (document.hidden && sync) pump(); }, 250);
   function advance(dt) {
@@ -328,7 +331,7 @@
   $('soundset').onclick = () => { $('sound').onclick(); hand(); };
   $('hands').onclick = e => { const b = e.target.closest('button'); if (b) { save.hand = b.dataset.hand; store(); hand(); } };
   $('play').onclick = () => { sound.unlock(); begin(); };
-  $('again').onclick = () => { sound.unlock(); if (free) practise(); else if (!room) begin(); else if (room.me >= 0 && room.others.length) deal(); else table('wait'); };
+  $('again').onclick = () => { sound.unlock(); if (free) practise(); else if (!room) begin(); else if (room.me >= 0 && room.here.length > 1) deal(); else table('wait'); };
   $('next').onclick = () => {
     if (free) return freeplay();
     if (room) return room.me >= 0 && room.others.length ? table('wait') : title();

@@ -1,4 +1,7 @@
-/* A table for up to three phones. Phones find each other through the free PeerJS meeting server and then talk directly.
+/* A table for up to three phones. Two ways to connect, with the same face to the game:
+   Relay passes everything through a small service (the Worker in the relay folder), which works on any network and keeps a phone's seat while it is away.
+   Room links phones directly, and is only used while the relay can't be reached. It often fails between iPhones. */
+/* Room: phones find each other through the free PeerJS meeting server and then talk directly.
    The host's phone hands out seats; every phone links to every other, so the match goes on if the host leaves.
    Nothing here knows the rules of the game: it moves small messages between seats. */
 (function (root) {
@@ -11,6 +14,79 @@
     const s = document.createElement('script'); s.src = 'vendor/peerjs.min.js'; s.onload = ok; s.onerror = () => { library = null; s.remove(); no(new Error('library')); }; document.head.append(s);
   });
 
+  const SERVICE = 'https://duck-dumpling-relay.saadbaig.workers.dev', STALE = 5500;            // ms without a word from the relay before starting a fresh connection
+  class Relay {
+    constructor(on, code) {
+      Object.assign(this, { on, code: code || '', me: code ? -1 : 0, course: 0, playing: false, closed: false, made: !code, seated: false, seats: new Map(), queue: [], tries: 0 });
+      this.id = pick('abcdefghijkmnpqrstuvwxyz23456789', 20); this.state = 'connecting'; if (this.made) this.seats.set(0, this.seat());
+      this.wake = () => { if (!document.hidden && !this.closed && performance.now() - this.last > 1500) this.dial(); };
+      document.addEventListener('visibilitychange', this.wake); addEventListener('online', this.wake);
+      this.beaten = performance.now(); this.timer = setInterval(() => this.beat(), 1000); this.dial();
+    }
+    seat(away = false) { return { heard: performance.now(), rtt: 0, away }; }
+    status(name) { if (this.state !== name && !this.closed) { this.state = name; this.on.status(name); } }
+    get others() { return [...this.seats.keys()].filter(s => s !== this.me); }
+    get here() { return [...this.seats.keys()].filter(s => s === this.me || !this.seats.get(s).away); }      // seats whose phones are in the game right now
+    get leader() { return Math.min(...this.seats.keys()); }
+    get host() { return this.me >= 0 && this.leader === this.me; }                                            // whoever leads can invite and choose the course
+    silent(s) { const q = this.seats.get(s); return q ? performance.now() - q.heard : Infinity; }
+    rtt(s) { const q = this.seats.get(s); return q ? q.rtt : 0; }
+    dial() {
+      if (this.closed) return; clearTimeout(this.again); const old = this.ws; this.ws = null; if (old) old.close();
+      if (this.made && !this.code) this.code = pick(LETTERS, SIZE);
+      this.last = performance.now(); let ws; const url = `${root.RELAY || SERVICE}/table/${this.code}?id=${this.id}${this.made && !this.seated ? '&new=1' : ''}`.replace(/^http/, 'ws');
+      try { ws = this.ws = new WebSocket(url); } catch (e) { return this.retry(); }
+      ws.onmessage = e => { if (ws !== this.ws) return; this.last = performance.now(); let m; try { m = JSON.parse(e.data); } catch (x) { return; } this.hear(m); };
+      ws.onclose = () => { if (ws === this.ws) { this.ws = null; this.retry(); } };
+    }
+    retry(wait) { if (this.closed) return; clearTimeout(this.again); this.tries++; if (this.tries > 2 && !wait) this.status('offline'); this.again = setTimeout(() => this.dial(), wait || Math.min(3000, 250 * 2 ** this.tries)); }
+    hear(m) {
+      if (m.t === 'no') {
+        const ws = this.ws; this.ws = null; ws.close(); this.tries = 0;
+        if (this.made && m.why === 'taken') { if (this.lost) { this.made = false; return this.dial(); } this.code = ''; return this.dial(); }     // someone else has this code
+        if (this.made && m.why === 'none') { this.seated = false; this.lost = true; return this.dial(); }                                           // everyone left while this phone slept, so set the table again
+        if (this.seated) { this.seated = false; this.me = -1; this.seats.clear(); }
+        this.status(m.why === 'busy' || m.why === 'none' ? m.why : 'full'); return m.why === 'full' ? undefined : this.retry(AGAIN);
+      }
+      if (m.t === 'table' && Array.isArray(m.seats)) {
+        const first = !this.seated, now = new Map(); this.tries = 0;
+        for (const [s, away] of m.seats) if (s >= 0 && s < SEATS) { const q = this.seats.get(s) || this.seat(); q.away = !!away; now.set(s, q); }
+        this.seats = now; this.me = m.you; this.seated = true;
+        if (first && this.made && this.course) this.put({ t: 'course', c: this.course }); else if (m.course >= 0 && m.course < 3) this.course = m.course | 0;
+        for (const x of this.queue.splice(0)) this.put(x);
+        this.status(this.host ? 'open' : 'seated'); this.state = this.host ? 'open' : 'seated'; this.on.table();
+      } else if (m.t === 'via' && this.seats.has(m.from) && m.m && typeof m.m === 'object') this.take(m.from, m.m);
+      else if (m.t === 'left' && this.seats.delete(m.s)) { this.on.left(m.s); this.on.table(); }
+    }
+    take(from, m) {
+      const q = this.seats.get(from); q.heard = performance.now(); q.away = false;
+      if (m.t === 'ping') this.send({ t: 'pong', s: m.s }, from);
+      else if (m.t === 'pong') { const r = performance.now() - m.s; if (r >= 0 && r < 5000) q.rtt = q.rtt ? q.rtt * .7 + r * .3 : r; }
+      else this.on.message(from, m);
+    }
+    put(m) { if (this.ws && this.ws.readyState === 1 && this.seated) this.ws.send(JSON.stringify(m)); else if (this.playing && this.queue.length < 400 && m.t === 'to' && !/^p[io]ng$/.test(m.m.t)) this.queue.push(m); }
+    send(m, to) { this.put({ t: 'to', to, m }); }
+    tell() { this.put({ t: 'course', c: this.course }); }
+    free() {}                                                    // the relay decides who keeps a seat
+    beat() {
+      const now = performance.now(); if (now - this.beaten > 3000) for (const q of this.seats.values()) q.heard = now;                                // this phone was asleep, so the silence was ours
+      this.beaten = now; if (this.ws && now - this.last > (this.ws.readyState ? STALE : TRY)) return this.dial();
+      if (this.odd = !this.odd) this.others.length ? this.send({ t: 'ping', s: now }) : this.put({ t: 'here' });      // every other second, to stay well inside the free plan
+    }
+    rest(done = true) { this.playing = false; if (done) this.put({ t: 'rest' }); }
+    close() {
+      if (this.closed) return; this.put({ t: 'bye' }); this.closed = true; clearInterval(this.timer); clearTimeout(this.again);
+      document.removeEventListener('visibilitychange', this.wake); removeEventListener('online', this.wake); const ws = this.ws; if (ws) setTimeout(() => ws.close(), 300);
+    }
+  }
+  /* Picks the way to connect. Asked again until the relay has answered once. */
+  let relay = null;
+  async function best() {
+    if (relay) return Relay; const stop = new AbortController(), t = setTimeout(() => stop.abort(), 4000);
+    try { relay = (await (await fetch((root.RELAY || SERVICE) + '/', { signal: stop.signal, cache: 'no-store' })).json()).ok || null; } catch (e) {} clearTimeout(t);
+    return relay ? Relay : Room;
+  }
+
   class Room {
     /* on: { status(name), table(), message(from, m), left(seat) }. With a code this phone joins that table, without one it opens a new one. */
     constructor(on, code) {
@@ -22,6 +98,7 @@
     seat(id) { return { id, heard: performance.now(), rtt: 0 }; }
     status(name) { if (this.state !== name && !this.closed) { this.state = name; this.on.status(name); } }
     get others() { return [...this.seats.keys()].filter(s => s !== this.me); }
+    get here() { return [...this.seats.keys()]; }
     get leader() { return Math.min(...this.seats.keys()); }     // whoever may start a match: the host, or the next seat once the host is gone
     silent(s) { const q = this.seats.get(s); return q ? performance.now() - q.heard : Infinity; }
     rtt(s) { const q = this.seats.get(s); return q ? q.rtt : 0; }
@@ -138,5 +215,5 @@
       const p = this.peer; if (p) setTimeout(() => p.destroy(), 400);
     }
   }
-  root.Net = { Room, clean, SIZE };
+  root.Net = { best, clean, SIZE };
 })(window);

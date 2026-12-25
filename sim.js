@@ -175,7 +175,7 @@
       if (p.crouch && !was.crouch) this.events.push({ type: 'crouch', i });
     }
     strike(i, { tick, id, hearts, dodged, best }) {
-      const p = this.players[i]; if (p.out) return;
+      const p = this.players[i]; if (p.out || p.hits[id]) return;   // hits are repeated in case one got lost
       Object.assign(p, { hearts, dodged, best, streak: 0, safe: Math.max(0, SAFE_TIME - (this.tick - tick) * TICK) }); p.hits[id] = true;
       if (!hearts) { p.out = true; p.outAt = tick; }
       this.events.push({ type: hearts ? 'hit' : 'out', i });
