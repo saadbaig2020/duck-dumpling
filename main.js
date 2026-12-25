@@ -15,17 +15,19 @@
   try { Object.assign(save, JSON.parse(localStorage.getItem(KEY))); } catch (e) {}
   const store = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch (e) {} };
 
+  const form = $('sign'); let solo = save.course;                 // solo = the course picked for freeplay
   const stage = new Stage($('view')), sound = new Sound(), touch = new Controllers.TouchController();
   let mode = 'title', playing = 0, match = null, drivers = [], beat = 0, debt = 0, wait = 0, count = 0, winner = -1, after = 0, streakTimer = 0, goTimer = 0, comboTimer = 0;
   // me = this phone's dumpling: always Pip alone, any of the three with friends. room and sync only exist online.
-  let me = 0, room = null, sync = null, humans = [0], asked = '';
+  let me = 0, room = null, sync = null, humans = [0], asked = '', free = false;
+  const scores = new Scores(/(^|\.)github\.io$|^localhost$/.test(location.hostname));
   const HOME = 'https://saadbaig2020.github.io/duck-dumpling/', online = /(^|\.)github\.io$|^localhost$/.test(location.hostname);
   const who = i => i === me ? 'You' : CAST[i].name;
   sound.mute(!save.sound);
 
   const heart = full => `<svg class="${full ? '' : 'x'}" viewBox="0 0 24 22"><path d="M12 21C4 15 1 11 1 7a6 6 0 0 1 11-3.3A6 6 0 0 1 23 7c0 4-3 8-11 14z"/></svg>`;
   const seating = () => [me, ...CAST.keys()].filter((i, k, a) => a.indexOf(i) === k);
-  function cards() { $('cards').innerHTML = seating().map(i => `<div class="p${i === me ? ' me' : ''}" id="p${i}" style="--c:${CAST[i].c}"><b><i class="f${i}"></i>${i === me ? `<em id="s${i}">0</em>` : CAST[i].name}</b><div class="r"><div class="h" id="h${i}"></div>${i === me ? '<small>You</small>' : `<em id="s${i}">0</em>`}</div></div>`).join(''); points = [0, 0, 0]; $('combo').textContent = ''; }
+  function cards() { $('cards').innerHTML = (free ? [0] : seating()).map(i => `<div class="p${i === me ? ' me' : ''}" id="p${i}" style="--c:${CAST[i].c}"><b><i class="f${i}"></i>${i === me ? `<em id="s${i}">0</em>` : CAST[i].name}</b><div class="r"><div class="h" id="h${i}"></div>${i === me ? '<small>You</small>' : `<em id="s${i}">0</em>`}</div></div>`).join('') + (free ? `<div class="p goal"><b>To beat</b><div class="r"><em>${scores.best(playing) || '–'}</em></div></div>` : ''); points = [0, 0, 0]; $('combo').textContent = ''; }
   /* One point per dodge, for all three. */
   let points = [0, 0, 0];
   function score() {
@@ -53,32 +55,76 @@
 
   function show(name) {
     mode = name;
-    $('title').hidden = name !== 'title'; $('end').hidden = name !== 'end'; $('stop').hidden = name !== 'pause'; $('table').hidden = name !== 'table';
+    $('title').hidden = name !== 'title'; $('end').hidden = name !== 'end'; $('stop').hidden = name !== 'pause'; $('table').hidden = name !== 'table'; $('solo').hidden = name !== 'solo';
     $('hud').hidden = $('pads').hidden = !['count', 'play', 'pause'].includes(name); $('streak').hidden = $('combo').hidden = name !== 'play';
     if (name !== 'count') $('big').textContent = '';
   }
   function title() {
-    leave(); $('courses').innerHTML = COURSES.map((c, i) => `<button data-i="${i}" class="c${i}" aria-pressed="${i === save.course}" ${i > save.open ? 'disabled' : ''}>${c.name}<small>${i > save.open ? 'Locked' : save.best[i] ? 'Best ' + save.best[i] : 'New'}</small></button>`).join('');
+    leave(); $('end').classList.remove('free'); $('courses').innerHTML = COURSES.map((c, i) => `<button data-i="${i}" class="c${i}" aria-pressed="${i === save.course}" ${i > save.open ? 'disabled' : ''}>${c.name}<small>${i > save.open ? 'Locked' : save.best[i] ? 'Best ' + save.best[i] : 'New'}</small></button>`).join('');
     $('note').textContent = save.open < 2 ? `${COURSES[save.course].note} Win to open ${COURSES[save.open + 1].name}.` : COURSES[save.course].note;
     $('sound').setAttribute('aria-pressed', save.sound);
-    me = 0; humans = [0]; stage.seat(0); stage.setCourse(save.course); stage.reset(); match = null; winner = -1; show('title');
+    free = false; me = 0; humans = [0]; stage.seat(0); stage.setCourse(save.course); stage.reset(); match = null; winner = -1; show('title');
   }
   function ready(course) {                                       // shared by both kinds of match
     touch.clear(); lift(); beat = 0; debt = 0; count = 3; wait = .1; winner = -1; after = 0; streakTimer = 0; goTimer = 0; cue('');
-    playing = course; stage.seat(me); stage.setCourse(course); stage.reset(); cards(); CAST.forEach((_, i) => hearts(i)); $('streak').textContent = '';
+    playing = course; stage.seat(me, free); stage.setCourse(course); stage.reset(); cards(); match.players.forEach((_, i) => hearts(i)); $('streak').textContent = '';
     show('count');
   }
   function begin() {
-    leave(); me = 0; humans = [0];
+    leave(); free = false; me = 0; humans = [0];
     const seed = Math.random() * 2 ** 31 | 0, bots = BOTS[save.course];
     match = new Match({ seed, course: save.course, players: CAST });
     drivers = [touch, ...bots.map((b, i) => new Controllers.BotController({ rand: rng(seed + 11 + i), ...b }))];
     ready(save.course);
   }
 
+  /* Freeplay: one dumpling, three hearts, and the belt until you lose. Every course is open. */
+  function practise() {
+    leave(); free = true; me = 0; humans = [0];
+    match = new Match({ seed: Math.random() * 2 ** 31 | 0, course: solo, players: CAST.slice(0, 1), solo: true });
+    drivers = [touch]; ready(solo);
+  }
+  function freeplay() {
+    leave(); free = true; me = 0; match = null; winner = -1; stage.seat(0, true); stage.setCourse(solo); stage.reset();
+    $('levels').innerHTML = COURSES.map((c, i) => `<button data-i="${i}" class="c${i}" aria-pressed="${i === solo}">${c.name}<small>${scores.best(i) ? 'Best ' + scores.best(i) : 'New'}</small></button>`).join('');
+    show('solo'); board($('board'), solo); sign($('soloname'));
+  }
+  /* A leaderboard. Shows what this phone knows at once, then the shared list when it arrives. */
+  let asking = 0;
+  function rows(el, list, fresh) {
+    const head = document.createElement('p'), ol = document.createElement('ol'), all = list.you && list.you.rank > list.top.length ? [...list.top, { ...list.you, me: true, last: true }] : list.top;
+    head.textContent = list.shared ? 'Everyone’s best' : scores.shared ? 'Best runs on this phone. The shared list can’t be reached right now.' : 'Best runs on this phone';
+    for (const r of all) {
+      const li = document.createElement('li'), a = document.createElement('span'), b = document.createElement('span'), c = document.createElement('span');
+      a.textContent = r.rank; b.textContent = r.me ? `${r.name} (you)` : r.name; c.textContent = r.score;   // names come from other people, so only ever as text
+      li.className = (r.me || fresh && r.at === fresh ? 'me' : '') + (r.last ? ' last' : ''); li.append(a, b, c); ol.append(li);
+    }
+    if (!all.length) head.textContent = list.shared ? 'Nobody has a score here yet. Be the first!' : 'No runs here yet. Set the first score!';
+    el.replaceChildren(head, ol);
+  }
+  function board(el, course, fresh) {
+    const turn = ++asking; if (!scores.shared) return rows(el, scores.local(course), fresh);
+    if (scores.cache[course]) rows(el, scores.cache[course]); else { el.innerHTML = '<p>Fetching the leaderboard…</p>'; }
+    scores.load(course).then(l => { if (turn === asking) rows(el, l); }, () => { if (turn === asking) rows(el, scores.local(course), fresh); });
+  }
+  /* One small form for the leaderboard name, used by whichever card is open. */
+  function sign(slot, open) {
+    const f = $('sign'); slot.append(f); f.hidden = !scores.shared; f.classList.toggle('done', !!scores.name && !open);
+    $('called').textContent = scores.name; $('name').value = scores.name;
+  }
+  function finishFree() {
+    const p = match.players[0], old = scores.best(playing), record = scores.add(playing, p.dodged, match.time), at = Math.max(0, ...scores.data.runs[playing].map(r => r.at));
+    $('verdict').textContent = record && old ? 'New high score!' : `${p.dodged} point${p.dodged === 1 ? '' : 's'}`;
+    $('detail').textContent = record && old ? `${p.dodged} points in ${COURSES[playing].name}, up from ${old}.` : `${COURSES[playing].name}, with ${p.best} in a row.${old && !record ? ` Your best is ${old}.` : ''}`;
+    winner = record ? 0 : -1; sound.fx(record ? 'win' : 'lose'); stage.reset(); match = null; $('end').classList.add('free');
+    $('again').textContent = 'Try again'; $('again').disabled = false; $('next').textContent = 'Back'; $('next').dataset.go = '';
+    show('end'); board($('score'), playing, at); sign($('endname'));
+  }
+
   /* Playing with friends. The table screen has three faces: open or join, a friend's invite, and the waiting room. */
   function leave() { if (room) { room.close(); room = null; } sync = null; }
   function table(face, note = '') {
+    free = false; $('end').classList.remove('free');
     if (mode !== 'table') { match = null; sync = null; winner = -1; stage.reset(); }
     $('table').dataset.face = face; $('problem').textContent = note; show('table'); if (face === 'wait') seats();
   }
@@ -142,6 +188,8 @@
   }
   function cue(which) { $('jump').classList.toggle('cue', which === 'low'); $('duck').classList.toggle('cue', which === 'high'); }
   function finish() {
+    if (free) return finishFree();
+    $('end').classList.remove('free'); $('soloname').append(form);
     if (sync) return finishOnline();
     // If you are already out, play the rest instantly so you see the final places without waiting.
     while (!match.over) match.step(drivers.map((d, i) => i ? d.read(match.view(i)) : {}));
@@ -198,7 +246,7 @@
   }
   setInterval(() => { if (document.hidden && sync) pump(); }, 250);
   function advance(dt) {
-    if (mode === 'title' || mode === 'end' || mode === 'table') beat += dt * 1.3;
+    if (mode === 'title' || mode === 'end' || mode === 'table' || mode === 'solo') beat += dt * 1.3;
     if (sync && !pump()) return;
     if (mode === 'count' && sync) {                              // the countdown is read off the shared clock
       const n = Math.ceil((sync.start - performance.now()) / 600);
@@ -223,7 +271,7 @@
       if (after && (after -= real) <= 0) finish();
     }
   }
-  const drawMode = () => mode === 'title' || mode === 'table' ? 'title' : mode === 'end' ? 'done' : 'play';
+  const drawMode = () => mode === 'title' || mode === 'table' || mode === 'solo' ? 'title' : mode === 'end' ? 'done' : 'play';
   let last = performance.now();
   function frame(now) {
     const dt = Math.min(.1, Math.max(0, (now - last) / 1000)); last = now;
@@ -258,14 +306,23 @@
   $('courses').onclick = e => { const b = e.target.closest('button'); if (b && !b.disabled) { save.course = +b.dataset.i; store(); title(); } };
   $('sound').onclick = () => { save.sound = !save.sound; store(); sound.unlock(); sound.mute(!save.sound); $('sound').setAttribute('aria-pressed', save.sound); };
   $('play').onclick = () => { sound.unlock(); begin(); };
-  $('again').onclick = () => { sound.unlock(); if (!room) begin(); else if (room.me >= 0 && room.others.length) deal(); else table('wait'); };
+  $('again').onclick = () => { sound.unlock(); if (free) practise(); else if (!room) begin(); else if (room.me >= 0 && room.others.length) deal(); else table('wait'); };
   $('next').onclick = () => {
+    if (free) return freeplay();
     if (room) return room.me >= 0 && room.others.length ? table('wait') : title();
     const go = $('next').dataset.go; sound.unlock(); if (go) { save.course = +go; store(); begin(); } else title();
   };
   $('pause').onclick = pause;
   $('resume').onclick = () => { sound.unlock(); if (sync) $('stop').hidden = true; else resume(); };
 
+  $('free').onclick = freeplay;
+  $('go').onclick = () => { sound.unlock(); practise(); };
+  $('levels').onclick = e => { const b = e.target.closest('button'); if (b) { solo = +b.dataset.i; freeplay(); } };
+  $('rename').onclick = () => { sign($('sign').parentNode, true); $('name').focus(); };
+  form.onsubmit = async e => {
+    e.preventDefault(); if (!await scores.rename($('name').value)) return $('name').focus();
+    $('name').blur(); const end = mode === 'end'; sign($('sign').parentNode); board(end ? $('score') : $('board'), end ? playing : solo);
+  };
   $('friends').onclick = e => { if (online) { e.preventDefault(); table('open'); } };   // elsewhere it is a plain link to the public page
   $('friends').href = HOME + '#friends'; if (!online) $('friends').target = '_blank';
   $('host').onclick = () => sit();
@@ -288,7 +345,7 @@
     if (code) { asked = code; $('asked').textContent = code; table('asked'); } else table('open', /^#join/i.test(h) ? 'That invite is missing its code. Type it here instead.' : '');
   }
   addEventListener('hashchange', arrive);
-  $('quit').onclick = title;
+  $('quit').onclick = () => free ? freeplay() : title();
   document.addEventListener('visibilitychange', () => { if (document.hidden && !sync) pause(); });
   addEventListener('blur', () => { touch.clear(); lift(); });
   addEventListener('resize', () => stage.resize());

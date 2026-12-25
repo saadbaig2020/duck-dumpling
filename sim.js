@@ -54,8 +54,9 @@
   }
 
   class Match {
-    constructor({ seed = 1, course = 0, players, online = false }) {
-      this.online = online; this.report = null;          // report(player, obstacle) is called for every hit this phone decides
+    constructor({ seed = 1, course = 0, players, online = false, solo = false }) {
+      this.online = online; this.solo = solo;             // solo: one player, until the last heart is gone
+      this.report = null;          // report(player, obstacle) is called for every hit this phone decides
       this.course = COURSES[course];
       this.rand = rng(seed);
       this.tick = 0; this.beat = 0; this.cursor = 7; this.nextId = 1;
@@ -221,7 +222,7 @@
         return;
       }
       const alive = this.alive, falling = struck.filter(p => p.hearts === 1);
-      const suddenDeath = falling.length === alive.length; // never end with nobody left
+      const suddenDeath = !this.solo && falling.length === alive.length; // never end with nobody left
       for (const p of struck) {
         p.streak = 0; p.safe = SAFE_TIME;
         if (!(suddenDeath && p.hearts === 1)) p.hearts--;
@@ -229,7 +230,7 @@
       }
       const gone = struck.filter(p => !p.hearts).sort((a, b) => a.dodged - b.dodged);
       gone.forEach((p, k) => { p.out = true; p.place = alive.length - k; });
-      if (this.alive.length <= 1) {
+      if (this.alive.length <= (this.solo ? 0 : 1)) {
         for (const p of this.alive) p.place = 1;
         this.over = true; this.events.push({ type: 'over' });
       }

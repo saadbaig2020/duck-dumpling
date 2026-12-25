@@ -277,7 +277,7 @@
       Object.assign(sun.shadow.camera, { left: -9, right: 9, top: 16, bottom: -9, near: 1, far: 45 });
       this.scene.add(sun, sun.target);
       this.still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-      this.me = 0; this.lanes = LANES.slice();
+      this.me = 0; this.solo = false; this.lanes = LANES.slice();
       this.dumplings = LANES.map((x, i) => { const d = dumpling(i); d.g.position.x = x; this.scene.add(d.g); return d; });
       this.marker = new T.Group(); const c = add(this.marker, geo.cone, mat('#ffffff', .6), 0, 0, 0, .2, .32, .2); c.rotation.x = Math.PI;
       this.halo = new T.Mesh(geo.ring, new T.MeshBasicMaterial({ color: '#ffffff' })); this.halo.rotation.x = Math.PI / 2; this.halo.scale.set(.78, .78, .3);
@@ -297,7 +297,7 @@
       this.resize();
     }
     /* The person holding this phone always rides in the middle. */
-    seat(me) { this.me = this.focus = me; let k = 1; this.lanes = LANES.map((_, i) => i === me ? 0 : LANES[k++]); }
+    seat(me, solo = false) { this.solo = solo; this.me = this.focus = me; let k = 1; this.lanes = LANES.map((_, i) => i === me ? 0 : LANES[k++]); }
     setCourse(n) {
       if (this.course === n) return;
       this.course = n; const L = this.look = LOOKS[n];
@@ -523,7 +523,7 @@
         d.look = Math.max(0, d.look - dt);
         d.yaw = ease(d.yaw, front ? Math.PI + Math.sign(this.lanes[i]) * -.12 + Math.sin(t * 1.5 + i) * .12 : d.look > 0 ? (this.lanes[i] > 0 ? 1.1 : -1.1) : 0, dt, 9);
         d.spin = Math.max(0, d.spin - dt * 1.4); g.rotation.set(0, d.yaw + d.spin * Math.PI * 4, 0);
-        g.visible = !(p && p.safe > 0 && !d.spin && mode === 'play' && Math.floor(t * 14) % 2);
+        g.visible = !(this.solo && i !== this.me) && !(p && p.safe > 0 && !d.spin && mode === 'play' && Math.floor(t * 14) % 2);
         const step = beat * Math.PI * 2 + i;
         d.feet.forEach((f, k) => { const a = step + k * Math.PI; f.position.z = -.04 + (p && p.y > 0 ? .1 : Math.sin(a) * (front ? .02 : .2)); f.position.y = .1 + (p && p.y > 0 ? .08 : Math.max(0, Math.cos(a)) * (front ? .02 : .12)); });
       });
