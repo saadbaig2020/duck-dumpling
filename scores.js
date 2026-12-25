@@ -1,7 +1,7 @@
 /* Freeplay high scores. Every run is kept on this phone first; if there is a shared leaderboard, each course's best is sent there too,
    now or the next time it can be reached. Nothing else in the game talks to the score service. */
 (function (root) {
-  const SERVICE = '', KEY = 'duck-dumpling-scores', KEEP = 10, WAIT = 6000;   // SERVICE is the address of the Worker in the scores folder
+  const SERVICE = 'https://duck-dumpling-scores.saadbaig.workers.dev', KEY = 'duck-dumpling-scores', KEEP = 10, WAIT = 6000;   // SERVICE is the address of the Worker in the scores folder
   const LETTERS = 'abcdefghijklmnopqrstuvwxyz0123456789';
   class Scores {
     constructor(shared) {
