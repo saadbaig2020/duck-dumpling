@@ -9,13 +9,14 @@
     [{ slipJump: [0.008, 0.0395], slipDuck: [0.012, 0.051] }, { slipJump: [0.012, 0.051], slipDuck: [0.008, 0.0395] }],
   ];
   const LEAD = 2600;                                              // ms from Start to Go online: three counts plus time for the message to arrive
+  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const KEY = 'duck-dumpling-1';
   let save = { open: 0, course: 0, best: [0, 0, 0], sound: true };
   try { Object.assign(save, JSON.parse(localStorage.getItem(KEY))); } catch (e) {}
   const store = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch (e) {} };
 
   const stage = new Stage($('view')), sound = new Sound(), touch = new Controllers.TouchController();
-  let mode = 'title', playing = 0, match = null, drivers = [], beat = 0, debt = 0, wait = 0, count = 0, winner = -1, after = 0, streakTimer = 0, goTimer = 0;
+  let mode = 'title', playing = 0, match = null, drivers = [], beat = 0, debt = 0, wait = 0, count = 0, winner = -1, after = 0, streakTimer = 0, goTimer = 0, comboTimer = 0;
   // me = this phone's dumpling: always Pip alone, any of the three with friends. room and sync only exist online.
   let me = 0, room = null, sync = null, humans = [0], asked = '';
   const HOME = 'https://saadbaig2020.github.io/duck-dumpling/', online = /(^|\.)github\.io$|^localhost$/.test(location.hostname);
@@ -24,14 +25,36 @@
 
   const heart = full => `<svg class="${full ? '' : 'x'}" viewBox="0 0 24 22"><path d="M12 21C4 15 1 11 1 7a6 6 0 0 1 11-3.3A6 6 0 0 1 23 7c0 4-3 8-11 14z"/></svg>`;
   const seating = () => [me, ...CAST.keys()].filter((i, k, a) => a.indexOf(i) === k);
-  function cards() { $('cards').innerHTML = seating().map(i => `<div class="p${i === me ? ' me' : ''}" id="p${i}" style="--c:${CAST[i].c}"><b><i class="f${i}"></i>${who(i)}</b><div class="h" id="h${i}"></div></div>`).join(''); }
+  function cards() { $('cards').innerHTML = seating().map(i => `<div class="p${i === me ? ' me' : ''}" id="p${i}" style="--c:${CAST[i].c}"><b><i class="f${i}"></i>${i === me ? `<em id="s${i}">0</em>` : CAST[i].name}</b><div class="r"><div class="h" id="h${i}"></div>${i === me ? '<small>You</small>' : `<em id="s${i}">0</em>`}</div></div>`).join(''); points = [0, 0, 0]; $('combo').textContent = ''; }
+  /* One point per dodge, for all three. */
+  let points = [0, 0, 0];
+  function score() {
+    for (const p of match.players) if (p.dodged !== points[p.i]) {
+      const el = $('s' + p.i), up = p.dodged > points[p.i]; el.textContent = points[p.i] = p.dodged;
+      if (up && p.i === me && !calm && el.animate) el.animate([{ transform: 'scale(1.45)' }, { transform: 'none' }], { duration: 200, easing: 'ease-out' });
+    }
+  }
+  /* Streak callouts live in the strip of sky under the score cards, and the rest of the show is at the edges of the screen, so the belt stays clear. */
+  const PRAISE = ['Tasty!', 'Sizzling!', 'Steaming!', 'Unstoppable!', 'Legendary!'], TINT = ['#ffcf5a', '#ff9a3d', '#ff7ac0', '#b98cff', '#5cf0c0'];
+  function combo(n) {
+    const k = Math.min(4, n / 5 - 1), box = $('combo'), glow = $('glow'); $('streak').textContent = '';
+    for (const el of [box, glow]) el.style.setProperty('--c', TINT[k]);
+    box.innerHTML = `<b>${n}</b><span>in a row<i>${PRAISE[k]}</i></span>${'<u></u>'.repeat(calm ? 0 : 8 + k * 2)}`; comboTimer = 1.15; sound.fx('streak', k);
+    if (calm || !box.animate) return;
+    box.animate([{ transform: 'scale(.3) rotate(-9deg)', opacity: 0 }, { transform: 'scale(1.18) rotate(3deg)', opacity: 1, offset: .16 }, { transform: 'scale(1) rotate(-2deg)', offset: .28 }, { transform: 'scale(1.03) rotate(-2deg)', opacity: 1, offset: .8 }, { transform: 'translateY(-14px) scale(.9)', opacity: 0 }], { duration: 1150, easing: 'ease-out', fill: 'forwards' });
+    box.querySelectorAll('u').forEach((u, i, all) => {
+      const side = i % 2 ? 1 : -1, far = 95 + i / all.length * 75;
+      u.animate([{ transform: 'translate(0,0) scale(1.4)' }, { opacity: 1, offset: .6 }, { transform: `translate(${side * far}px,${(i * 37 % 60) - 34}px) rotate(${side * 240}deg) scale(.5)`, opacity: 0 }], { duration: 650 + i * 25, easing: 'cubic-bezier(.1,.7,.3,1)', fill: 'forwards' });
+    });
+    glow.animate([{ opacity: 0 }, { opacity: .55 + k * .1, offset: .15 }, { opacity: 0 }], { duration: 700 });
+  }
   $('hud').innerHTML = '<div id="cards"></div><button id="pause" aria-label="Pause"><svg viewBox="0 0 18 18"><path d="M3 1h4v16H3zM11 1h4v16h-4z"/></svg></button>';
   const hearts = i => { const n = match.players[i].hearts; $('h' + i).innerHTML = Array.from({ length: HEARTS }, (_, k) => heart(k < n)).join(''); $('p' + i).classList.toggle('out', !n); };
 
   function show(name) {
     mode = name;
     $('title').hidden = name !== 'title'; $('end').hidden = name !== 'end'; $('stop').hidden = name !== 'pause'; $('table').hidden = name !== 'table';
-    $('hud').hidden = $('pads').hidden = !['count', 'play', 'pause'].includes(name); $('streak').hidden = name !== 'play';
+    $('hud').hidden = $('pads').hidden = !['count', 'play', 'pause'].includes(name); $('streak').hidden = $('combo').hidden = name !== 'play';
     if (name !== 'count') $('big').textContent = '';
   }
   function title() {
@@ -127,19 +150,19 @@
     if (opened) save.open++;
     store(); winner = match.players.findIndex(p => p.place === 1);
     $('verdict').textContent = mine.place === 1 ? 'You win!' : `${CAST[winner].name} wins`;
-    $('detail').textContent = opened ? `${COURSES[course + 1].name} is open.` : best ? `New best: ${mine.dodged} dodged in ${COURSES[course].name}.` : `You dodged ${mine.dodged}, with ${mine.best} in a row.`;
+    $('detail').textContent = opened ? `${COURSES[course + 1].name} is open.` : best ? `New best: ${mine.dodged} points in ${COURSES[course].name}.` : `You scored ${mine.dodged}, with ${mine.best} in a row.`;
     ranks();
     const go = mine.place === 1 && course < 2; $('next').textContent = go ? `Next: ${COURSES[course + 1].name}` : 'Choose a course'; $('next').dataset.go = go ? course + 1 : ''; $('again').textContent = 'Play again'; $('again').disabled = false;
     sound.fx(mine.place === 1 ? 'win' : 'lose'); stage.reset(); match = null; show('end');
   }
   function ranks() {
-    $('ranks').innerHTML = [...match.players].sort((a, b) => a.place - b.place).map(p => `<li class="${p.i === me ? 'me' : ''}" style="--c:${CAST[p.i].c}"><span>${p.place}</span><i class="f${p.i}"></i><span>${p.i === me ? `You (${CAST[p.i].name})` : CAST[p.i].name + (sync && !humans.includes(p.i) ? ' (bot)' : '')}</span><span>${p.left ? 'Left' : p.dodged + ' dodged'}</span></li>`).join('');
+    $('ranks').innerHTML = [...match.players].sort((a, b) => a.place - b.place).map(p => `<li class="${p.i === me ? 'me' : ''}" style="--c:${CAST[p.i].c}"><span>${p.place}</span><i class="f${p.i}"></i><span>${p.i === me ? `You (${CAST[p.i].name})` : CAST[p.i].name + (sync && !humans.includes(p.i) ? ' (bot)' : '')}</span><span>${p.left ? 'Left' : p.dodged + (p.dodged === 1 ? ' point' : ' points')}</span></li>`).join('');
   }
   function finishOnline() {
     const mine = match.players[me], first = match.players.filter(p => p.place === 1);
     winner = first.includes(mine) ? me : first[0].i;
     $('verdict').textContent = first.length > 1 && first.includes(mine) ? 'A tie!' : mine.place === 1 ? 'You win!' : `${CAST[winner].name} wins`;
-    $('detail').textContent = first.length > 1 && first.includes(mine) ? 'You fell at the very same moment.' : `You dodged ${mine.dodged}, with ${mine.best} in a row.`;
+    $('detail').textContent = first.length > 1 && first.includes(mine) ? 'You fell at the very same moment.' : `You scored ${mine.dodged}, with ${mine.best} in a row.`;
     ranks(); sound.fx(mine.place === 1 ? 'win' : 'lose'); stage.reset(); const gone = humans.filter(i => !sync.live.has(i)); match = null; sync = null; gone.forEach(i => room.free(i)); room.rest(); $('next').dataset.go = ''; show('end'); endButtons();
   }
   function resume() { count = 3; wait = 0; show('count'); }   // a fresh countdown, so you are never dropped into a hit
@@ -160,7 +183,9 @@
       if (e.left) { $('streak').textContent = `${CAST[e.i].name} left the match`; streakTimer = 2.5; }
       if (!sync && e.i === me && e.type === 'out') after = 1.8;
     }
-    if (e.type === 'dodge' && e.i === me && e.streak % 5 === 0) { $('streak').textContent = `${e.streak} in a row`; streakTimer = 1.4; }
+    if (e.type === 'dodge' && e.i === me && e.streak % (e.streak < 30 ? 5 : 10) === 0) combo(e.streak);
+    if ((e.type === 'hit' || e.type === 'out') && e.i === me) $('combo').textContent = '';
+    if (e.type === 'over') $('combo').textContent = '';
     if (e.type === 'over') after = Math.max(after, 2);
   }
   const pace = () => stage.slow > 0 && !stage.still && (!sync || match.over) ? .25 : 1;   // knockouts run in slow motion
@@ -187,6 +212,7 @@
       const real = dt; dt *= pace(); debt += dt;
       if (sync) debt = 0; else while (debt >= TICK) { debt -= TICK; match.step(drivers.map((d, i) => d.read(match.view(i)))); }
       for (const e of match.drain()) react(e);
+      score(); if (comboTimer > 0 && (comboTimer -= real) <= 0) $('combo').textContent = '';
       if (goTimer > 0 && (goTimer -= dt) <= 0) $('big').textContent = '';
       if (match.over) beat += dt * match.bpm / 60; else beat = match.beat;   // keep rolling after the last hit
       sound.music(beat, match.bpm * pace());
@@ -209,7 +235,6 @@
   const fingers = new Map(), halves = { duck: 'crouch', jump: 'jump' };
   const press = (id, a, down) => { touch.set(a, down); $(id).classList.toggle('on', down); };
   function lift() { fingers.clear(); for (const id in halves) $(id).classList.remove('on'); }
-  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
   function steam(id) {                                                         // a puff escapes when a steamer is pressed
     if (calm) return;
     $(id).querySelectorAll('u').forEach((p, i) => p.animate && p.animate([

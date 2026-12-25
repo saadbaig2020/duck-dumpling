@@ -66,6 +66,7 @@
       if (name === 'dodge' && mine) this.tone(1320, t, .09, { vol: .08 });
       if (name === 'hit') { this.tone(220, t, .3, { to: 60, vol: .5 * v, wave: 'square' }); this.hiss(t, .2, 700, .6 * v); }
       if (name === 'out') { this.tone(900, t, .8, { to: 110, vol: .3 * v, wave: 'triangle' }); this.hiss(t, .3, 500, .6 * v); }
+      if (name === 'streak') [0, 4, 7, 12].forEach((k, i) => this.tone(hz(74 + mine * 2 + k), t + i * .055, .16, { wave: 'triangle', vol: .17 }));   // here mine is the streak's level, 0 to 4
       if (name === 'tick') this.tone(660, t, .12, { vol: .3 });
       if (name === 'go') this.tone(1320, t, .35, { vol: .3 });
       if (name === 'win') [0, 4, 7, 12, 16].forEach((k, i) => this.tone(hz(69 + k), t + i * .1, .35, { wave: 'triangle', vol: .3 }));
