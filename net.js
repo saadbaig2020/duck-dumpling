@@ -14,7 +14,7 @@
     const s = document.createElement('script'); s.src = 'vendor/peerjs.min.js'; s.onload = ok; s.onerror = () => { library = null; s.remove(); no(new Error('library')); }; document.head.append(s);
   });
 
-  const SERVICE = 'https://duck-dumpling-relay.saadbaig.workers.dev', STALE = 5500;            // ms without a word from the relay before starting a fresh connection
+  const SERVICE = 'https://duck-dumpling-relay-2.saadbaig.workers.dev', STALE = 5500;            // ms without a word from the relay before starting a fresh connection
   class Relay {
     constructor(on, code) {
       Object.assign(this, { on, code: code || '', me: code ? -1 : 0, course: 0, playing: false, closed: false, made: !code, seated: false, seats: new Map(), queue: [], tries: 0 });
