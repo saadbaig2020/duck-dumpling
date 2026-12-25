@@ -8,10 +8,10 @@
     [{ slipJump: [0.01, 0.042], slipDuck: [0.0145, 0.054] }, { slipJump: [0.0145, 0.054], slipDuck: [0.01, 0.042] }],
     [{ slipJump: [0.008, 0.0395], slipDuck: [0.012, 0.051] }, { slipJump: [0.012, 0.051], slipDuck: [0.008, 0.0395] }],
   ];
-  const LEAD = 2600;                                              // ms from Start to Go online: three counts plus time for the message to arrive
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const LEAD = 2600;                                              // ms from Start to Go online: three counts plus time for the message to arrive
   const KEY = 'duck-dumpling-1';
-  let save = { open: 0, course: 0, best: [0, 0, 0], sound: true };
+  let save = { open: 0, course: 0, best: [0, 0, 0], sound: true, hand: '' };   // hand: '' for both thumbs, or 'left' / 'right'
   try { Object.assign(save, JSON.parse(localStorage.getItem(KEY))); } catch (e) {}
   const store = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch (e) {} };
 
@@ -54,7 +54,7 @@
   const hearts = i => { const n = match.players[i].hearts; $('h' + i).innerHTML = Array.from({ length: HEARTS }, (_, k) => heart(k < n)).join(''); $('p' + i).classList.toggle('out', !n); };
 
   function show(name) {
-    mode = name; if (name !== 'play') sound.hush();
+    closeSettings(); mode = name; if (name !== 'play') sound.hush();
     $('title').hidden = name !== 'title'; $('end').hidden = name !== 'end'; $('stop').hidden = name !== 'pause'; $('table').hidden = name !== 'table'; $('solo').hidden = name !== 'solo';
     $('hud').hidden = $('pads').hidden = !['count', 'play', 'pause'].includes(name); $('streak').hidden = $('combo').hidden = name !== 'play';
     if (name !== 'count') $('big').textContent = '';
@@ -120,6 +120,16 @@
     $('again').textContent = 'Try again'; $('again').disabled = false; $('next').textContent = 'Back'; $('next').dataset.go = '';
     show('end'); board($('score'), playing, at); sign($('endname'));
   }
+
+  /* Settings open over whatever is on screen, and show the real buttons where they will be. */
+  function hand() {
+    $('pads').className = save.hand ? 'one ' + save.hand : '';
+    for (const b of $('hands').children) b.setAttribute('aria-pressed', b.dataset.hand === save.hand);
+    $('handnote').textContent = save.hand ? 'Slide your thumb between the buttons, or tap near them.' : 'Duck on the left, jump on the right.';
+    $('soundset').setAttribute('aria-pressed', save.sound); $('soundset').textContent = save.sound ? 'On' : 'Off';
+  }
+  function settings() { touch.clear(); lift(); hand(); $('settings').hidden = $('pads').hidden = false; document.body.classList.add('setting'); }
+  function closeSettings() { $('settings').hidden = true; document.body.classList.remove('setting'); $('pads').hidden = !['count', 'play', 'pause'].includes(mode); }
 
   /* Playing with friends. The table screen has three faces: open or join, a friend's invite, and the waiting room. */
   function leave() { if (room) { room.close(); room = null; } sync = null; }
@@ -294,8 +304,16 @@
     const id = fingers.get(e.pointerId); sound.ctx && sound.unlock(); if (!id) return;
     fingers.delete(e.pointerId); if (![...fingers.values()].includes(id)) press(id, halves[id], false);
   });
+  /* With one thumb you can slide from one button to the other without lifting. */
+  addEventListener('pointermove', e => {
+    const id = fingers.get(e.pointerId); if (!id || !save.hand) return;
+    const line = $('duck').getBoundingClientRect().top, to = e.clientY < line - 8 ? 'jump' : e.clientY > line + 8 ? 'duck' : id;
+    if (to === id) return;
+    fingers.set(e.pointerId, to); if (![...fingers.values()].includes(id)) press(id, halves[id], false); press(to, halves[to], true); steam(to);
+  });
   const keys = { ArrowUp: 'jump', KeyW: 'jump', Space: 'jump', ArrowDown: 'duck', KeyS: 'duck' };
   addEventListener('keydown', e => {
+    if (e.code === 'Escape' && !$('settings').hidden) return closeSettings();
     if (e.code === 'Escape') return mode === 'pause' ? resume() : pause();
     if (e.target.tagName === 'INPUT') return;
     if (keys[e.code] && (mode === 'play' || mode === 'count')) { e.preventDefault(); if (!e.repeat) press(keys[e.code], halves[keys[e.code]], true); }
@@ -305,6 +323,10 @@
 
   $('courses').onclick = e => { const b = e.target.closest('button'); if (b && !b.disabled) { save.course = +b.dataset.i; store(); title(); } };
   $('sound').onclick = () => { save.sound = !save.sound; store(); sound.unlock(); sound.mute(!save.sound); $('sound').setAttribute('aria-pressed', save.sound); };
+  $('gear').onclick = $('stopset').onclick = settings;
+  $('done').onclick = closeSettings;
+  $('soundset').onclick = () => { $('sound').onclick(); hand(); };
+  $('hands').onclick = e => { const b = e.target.closest('button'); if (b) { save.hand = b.dataset.hand; store(); hand(); } };
   $('play').onclick = () => { sound.unlock(); begin(); };
   $('again').onclick = () => { sound.unlock(); if (free) practise(); else if (!room) begin(); else if (room.me >= 0 && room.others.length) deal(); else table('wait'); };
   $('next').onclick = () => {
@@ -351,5 +373,6 @@
   addEventListener('resize', () => stage.resize());
 
   addEventListener('load', () => COURSES.forEach((_, i) => sound.fetch(i)));   // after the pictures, so the title is never held up
-  title(); arrive(); requestAnimationFrame(frame);
+  if (!['left', 'right'].includes(save.hand)) save.hand = '';
+  hand(); title(); arrive(); requestAnimationFrame(frame);
 }
